@@ -241,8 +241,12 @@ class Outbox:
         """The prospect's words this row answers. Shown to the owner as a quotation."""
         if row["kind"] != "reply":
             return None
-        event = db.execute("SELECT body FROM events WHERE key = ?", (json.loads(row["origin"]).get("key"),)).fetchone()
-        return json.loads(event["body"]).get("text") if event else None
+        event = db.execute("SELECT m.rowid AS n FROM events e JOIN messages m ON m.id = 'in-' || e.seq WHERE e.key = ?", (json.loads(row["origin"]).get("key"),)).fetchone()
+        if event is None:
+            return None
+        since = db.execute("SELECT COALESCE(MAX(rowid), 0) FROM messages WHERE person = ? AND direction = 'out' AND rowid < ?", (row["person"], event["n"])).fetchone()[0]
+        said = db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in' AND rowid > ? AND rowid <= ? ORDER BY rowid", (row["person"], since, event["n"]))
+        return "\n".join(r["text"] for r in said)  # messages that came together are answered together
 
     @staticmethod
     def _names(db: sqlite3.Connection, row: sqlite3.Row, found: prices.Findings) -> list[str]:

@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any, Callable
 
-from . import control, events, leases, memory, people, prices, signals, traces
+from . import control, events, leases, memory, people, prices, signals, traces, trust
 from .clock import VirtualClock
 from .db import Database
 from .executor import Executor
@@ -144,6 +144,12 @@ class Operator:
             traces.write(db, self.clock.now(), outcome="entry_refused", event=seq, errors=["not from the owner's console"], tell=True)
             return
         change = event["change"]
+        if change["kind"] == "owner":
+            old = store.get(db, "owner", str(change["entry"].get("id"))) or {}
+            rule = change["entry"].get("trust_rule")
+            if isinstance(rule, dict) and (lacks := trust.missing(db, rule, old.get("trust_rule", {}))):
+                traces.write(db, self.clock.now(), outcome="entry_refused", event=seq, errors=lacks, tell=True)
+                return
         result = store.put(db, change["kind"], change["entry"], at=self.clock.iso(), source=f"event:{seq}")
         traces.write(db, self.clock.now(), outcome="entry_changed" if result.ok else "entry_refused", event=seq,
                      entry=f"{result.kind}:{result.id}@{result.version}", errors=result.errors)

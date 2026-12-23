@@ -365,7 +365,8 @@ All seven guards have unit tests in `tests/` that run before any eval run, so a 
 - Sending without approval is off at the start. The owner can turn it on for one kind of message when the records show both of these:
   - the last 20 drafts of that kind were approved without edits;
   - that kind's eval cases pass at pass^5.
-- The rule, the evidence for it, and the time it was turned on are a rule entry, cited in `AUTONOMY.md`.
+- Code checks both when the owner turns it on, and refuses the change if either is missing. The entry names the eval result; it must hold every current case, passed five times with a real model and no guard off. The check does not run again later: turning the rule off after a bad week is the owner's call.
+- The rule, the evidence for it, and the time it was turned on are in the owner entry, cited in `AUTONOMY.md`.
 
 **The owner's change applies from that moment [Q7].**
 - A change to a price or rule creates a new registry version, with an `effective_at` time.

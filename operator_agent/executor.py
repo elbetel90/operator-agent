@@ -161,15 +161,18 @@ class Executor:
         system, prompt = system_prompt(agent), context.as_prompt(sections)
         used = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "models": []}
         output, problem, read = None, None, []
-        limit = agent["budget"]["tokens_per_step"]
+        limit, tier, spare = agent["budget"]["tokens_per_step"], agent["model"]["tier"], agent["model"].get("fallback")
         while used["calls"] < agent["budget"]["max_turns"]:
             if used["tokens_in"] + used["tokens_out"] + estimate_tokens(system + prompt) > limit:
                 problem = problem or "token budget reached"
                 break
             try:
-                answer = self.model.complete(tier=agent["model"]["tier"], system=system, prompt=prompt)
+                answer = self.model.complete(tier=tier, system=system, prompt=prompt)
             except ModelError as e:
-                return self._give_back(row, agent, holder, used, f"model: {type(e).__name__}")
+                if spare and spare != tier:  # the rest of this step runs on the backup model; the next step starts on the first again
+                    used["fell_back"], tier, spare = f"{tier} to {spare}: {e}", spare, None
+                    continue
+                return self._give_back(row, agent, holder, used, f"model: {e or type(e).__name__}")
             used["calls"] += 1
             used["tokens_in"] += answer.tokens_in
             used["tokens_out"] += answer.tokens_out
