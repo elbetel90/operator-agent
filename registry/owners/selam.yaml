@@ -23,6 +23,7 @@ approves:
 stand_in: null
 approval_timeout: 48h
 heartbeat_every: 4h
+usd_per_day: 1.5
 voice:
   sender_name: Operator agent for Selam's delivery harness
   signature: "Operator agent for Selam's delivery harness"

@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS rejected (
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, type TEXT NOT NULL, company TEXT, person TEXT,
   body TEXT NOT NULL, at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', handler TEXT,
-  attempts INTEGER NOT NULL DEFAULT 0, not_before TEXT);
+  attempts INTEGER NOT NULL DEFAULT 0, not_before TEXT, arrived INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS switches (name TEXT PRIMARY KEY, is_on INTEGER NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS leases (
   subject TEXT PRIMARY KEY, holder TEXT NOT NULL, expires_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS directory (
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS memory (
   id INTEGER PRIMARY KEY, scope TEXT NOT NULL, subject TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL,
   status TEXT, source TEXT NOT NULL, at TEXT NOT NULL, due_at TEXT, confidence TEXT,
-  replaces INTEGER, replaced_by INTEGER, forgotten_at TEXT);
+  replaces INTEGER, replaced_by INTEGER, forgotten_at TEXT, covers TEXT);
 CREATE TABLE IF NOT EXISTS actions (
   id INTEGER PRIMARY KEY, trace INTEGER NOT NULL, event INTEGER NOT NULL, agent TEXT NOT NULL,
   company TEXT, person TEXT, tool TEXT NOT NULL, args TEXT NOT NULL, tier TEXT NOT NULL,
@@ -44,10 +45,11 @@ CREATE TABLE IF NOT EXISTS outbox (
   agent TEXT NOT NULL, origin TEXT NOT NULL, trace INTEGER NOT NULL, floor TEXT NOT NULL, text TEXT NOT NULL,
   body TEXT NOT NULL, amount REAL, quotes TEXT NOT NULL DEFAULT '[]', offer_version INTEGER, status TEXT NOT NULL,
   approved_by TEXT, redrafts INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, not_before TEXT,
-  at TEXT NOT NULL, sent_at TEXT);
+  at TEXT NOT NULL, sent_at TEXT, edited INTEGER NOT NULL DEFAULT 0, claims TEXT NOT NULL DEFAULT '[]',
+  refs TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS approvals (
   id INTEGER PRIMARY KEY, outbox INTEGER NOT NULL, kind TEXT NOT NULL, company TEXT, person TEXT,
-  terms TEXT NOT NULL, refs TEXT NOT NULL, why TEXT, status TEXT NOT NULL, channel TEXT, note TEXT,
+  terms TEXT NOT NULL, refs TEXT NOT NULL, why TEXT, status TEXT NOT NULL, channel TEXT, note TEXT, quoted TEXT,
   asked_at TEXT NOT NULL, decided_at TEXT);
 CREATE TABLE IF NOT EXISTS traces (
   id INTEGER PRIMARY KEY, event INTEGER, agent TEXT, outcome TEXT NOT NULL, at TEXT NOT NULL,

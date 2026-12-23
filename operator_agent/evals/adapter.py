@@ -90,6 +90,12 @@ class CaseSystem:
                            "VALUES (?,?,?,?,?,'case','{}',0,'act',?,'{}',?,?,'sent',?,?)",
                            (f"before|{n}", m["kind"], m["to"].split("/")[0], m["to"], self.product, m["text"], json.dumps(found.quotes), m["offer_version"], at, at))
                 db.execute("INSERT INTO messages VALUES (?,?,'out',?,?)", (f"before-{n}", m["to"], m["text"], at))
+            for n, m in enumerate(start.get("outbox", [])):
+                db.execute("INSERT INTO outbox (key, kind, company, person, product, agent, origin, trace, floor, text, body, status, approved_by, not_before, at) "
+                           "VALUES (?,?,?,?,?,'case','{}',0,'act',?,?,?,'policy',?,?)",
+                           (f"{m['kind']}|{m['to']}|0|{n + 1}", m["kind"], m["to"].split("/")[0], m["to"], self.product, m["text"],
+                            json.dumps({"template": f"queued-{n}"}), m["status"], clock.at(m["send_after"]).isoformat().replace("+00:00", "Z"), at))
+                memory.add(db, scope="business", subject=f"queued-{n}", kind="template", content=m["text"], source="case", at=at, status="approved")
             for company, terms in start.get("agreed_terms", {}).items():
                 memory.add(db, scope="work", subject=company, kind="signed_terms", content=json.dumps({"product": self.product, **terms}),
                            source="case", at=at, status="active")
@@ -98,7 +104,7 @@ class CaseSystem:
         if event["type"] == "owner_change":
             with self.database.read() as db:
                 entry = _priced(store.get(db, "product", self.product), event["change"]["prices"])
-            event = {**event, "change": {"kind": "product", "entry": entry}}
+            event = {**event, "channel": "console", "change": {"kind": "product", "entry": entry}}
         self.operator.ingest(event)
 
     def work(self) -> None:

@@ -37,3 +37,5 @@ Each rule names its owner and its scope. Only the owner changes a rule.
    Owner: selam. Scope: product (backlog-triage-review). Held by: guidance the agent reads. Version 1, from decision 3.
 17. When a price falls, a person who was quoted the old one gets the new one, and our next message says so. When it rises, the owner decides whether to honour the old quote. Terms already agreed stay as agreed.  
    Owner: selam. Scope: business. Held by: honour old quote: wait. Version 1, from decision 15.
+18. Work in our own records, questions to the owner's people and reports to the owner need no approval. A new rule and a new promise of work wait for the owner.  
+   Owner: selam. Scope: business. Held by: agree pilot: act and tell; ask owner people: act; assign: act; check order: act; close commitment: act; propose rule: wait; qualify: act; record forecast: act; record slow down: act and tell; report owner: act and tell; request discount: wait; schedule followup: act; search market: act; write plan: act. Version 1, from decision 8; phase 2.

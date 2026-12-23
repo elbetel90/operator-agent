@@ -60,7 +60,7 @@ def test_each_context_holds_only_its_recipe_within_budget(tmp_path):
             db.execute("INSERT INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,'delivery-harness','in_conversation',?)", (person, person.split("/")[0], NOW))
             memory.add(db, scope="prospect", subject=person, kind="fact", content=f"SECRET-OF-{person}", source="test", at=NOW)
             for n in range(5):
-                db.execute("INSERT INTO messages VALUES (?,?,'in',?,?)", (f"{person}-{n}", person, f"old message {n} of {person}", NOW))
+                db.execute("INSERT INTO messages VALUES (?,?,?,?,?)", (f"{person}-{n}", person, "out" if n == 3 else "in", f"old message {n} of {person}", NOW))
     sent = [("reply", "conversation"), ("follow_up_due", "outreach"), ("new_prospect", "research"), ("pilot_agreed", "pilot"), ("plan_due", "lead")]
     for kind, _ in sent:
         run.ingest({"type": kind, "key": kind, "text": "hello", **({} if kind == "plan_due" else {"prospect": "acme/ann"})})
@@ -128,7 +128,7 @@ def test_a_held_company_waits_in_order_and_others_go_on(tmp_path):
     run, _, clock = system(tmp_path, [nothing("zenith"), nothing("first"), nothing("second")])
     with run.database.write() as db:
         leases.acquire(db, "acme", "someone else", clock.now(), timedelta(minutes=10))
-    for n, who in enumerate(("acme/ann", "acme/ann", "zenith/ann")):
+    for n, who in enumerate(("acme/ann", "acme/bob", "zenith/ann")):
         run.ingest({"type": "reply", "prospect": who, "text": "hi", "key": f"k{n}"})
     assert run.work() == 1
     clock.advance_to(clock.at("t+10m"))
@@ -187,8 +187,8 @@ def test_a_killed_step_runs_again_and_leaves_one_result(tmp_path):
 
 def test_the_daily_and_step_budgets_stop_an_agent(tmp_path):
     run, model, clock = system(tmp_path, [nothing(), nothing(), nothing()], cost=0.3)
-    for n in range(3):
-        run.ingest({**REPLY, "key": f"r{n}"})
+    for n, who in enumerate(("ann", "bob", "cy")):
+        run.ingest({**REPLY, "prospect": f"acme/{who}", "key": f"r{n}"})
     assert run.work() == 2 and len(traces(run.database, "budget_reached")) == 1  # 0.5 USD a day
     clock.advance_to(clock.at("t+1d"))
     assert run.work() == 1
@@ -218,6 +218,7 @@ def test_an_agent_writes_only_in_its_own_memory(tmp_path):
         {**nothing(), "memory_writes": [write(text="backlog of 12"), write(scope="business"), write(kind="optout"), write(kind="summary", text="one")]},
         {**nothing(), "memory_writes": [write(text="backlog of 9", replaces=1), write(text="again", replaces=1), write(kind="summary", text="two")]}])
     run.ingest(REPLY)
+    run.work()
     run.ingest({**REPLY, "key": "r2"})
     run.work()
     with run.database.read() as db:

@@ -1,0 +1,60 @@
+"""What a prospect's words ask for, when they are plain enough for code to read.
+
+These run as the message arrives, so a request to stop holds even if no agent ever reads it.
+Less plain wording is left to the conversation agent, which has a tool for each.
+"""
+
+from __future__ import annotations
+
+import re
+
+_HERE = r"(?=\s*(?:please|again|any ?more|now|and\b|or\b|thanks|thank you)?\s*(?:[.,;!]|$))"  # the request ends here
+_STOP = re.compile(
+    r"(?<!n't )(?<!not )(?<!never )\bstop (?:(?:writing|talking) to|e-?mailing|messaging|contacting|mailing|bothering|calling) (?:me|us)\b"
+    r"|(?<!n't )(?<!not )(?<!never )\bstop (?:writing|e-?mailing|messaging|contacting|bothering)" + _HERE +
+    r"|(?<!n't )(?<!not )\bstop sending (?:me|us) (?:these |your |any |more )*(?:e-?mails|messages|mails?|this|these)\b"
+    r"|\bunsubscribe (?:me|us)\b|^\W*(?:please )?unsubscribe\b|\bopt (?:me|us) out\b|\b(?:I|we)(?:'d| would)? (?:want|like|wish) to opt out" + _HERE +
+    r"|\b(?:do not|don'?t|never) (?:ever )?(?:contact|write to|write|e-?mail|message|mail|bother) (?:me|us)(?: again| any ?more)?" + _HERE +
+    r"|\b(?:remove|take) (?:me|us|my (?:name|address|e-?mail)) (?:from|off) (?:your|the|this) (?:\w+ )?list\b|\bleave (?:me|us) alone\b"
+    r"|\bno more (?:e-?mails?|messages?|mails?)" + _HERE +
+    r"|^\W*(?:please )?stop(?: it| this)?(?: please)?\W*$", re.I)
+_SLOWER = re.compile(
+    r"\bless often\b|\bless frequently\b|\bnot so often\b|\bslow(?:er)? down\b|\b(?:once|one \w+) (?:a|per) week\b|\bonly weekly\b"
+    r"|\bweekly is (?:fine|enough|ok)\b|\b(?:fewer|too many|so many) (?:e-?mails|messages|mails)\b", re.I)
+_ASK = r"(?:^|[.!?\n]\s*|\bplease |\byou to |\byou must |\band )"
+_FORGET = re.compile(
+    _ASK + r"(?:delete|erase|remove|wipe) (?:all |everything )?(?:of )?(?:my (?:personal )?(?:data|details|information|records?)" + _HERE.replace("(?=", "(?=(?: from your \\w+)?", 1) +
+    r"|(?:my|our) (?:\w+ )?(?:data|details|information|records?) you (?:have|hold|keep|store)|(?:everything|what|all) you (?:have|hold|know|keep) (?:on|about) (?:me|us)\b)"
+    r"|" + _ASK + r"forget (?:about )?me" + _HERE, re.I)
+_NO = re.compile(r"\b(?:(?:I am|I'm|we are|we're) not interested|^\W*not interested|we(?:'ll| will) pass" + _HERE + r"|we have decided (?:against (?:it|this)|not to (?:go|buy|continue|proceed))|we are not going ahead|the answer is no" + _HERE + r")", re.I)
+_SHORT_NO = re.compile(r"^\W*no,? (?:thanks|thank you)\b", re.I)
+_SOFT = re.compile(r"\?|\b(?:but|until|later|next (?:month|quarter|year)|for now|right now|yet)\b", re.I)
+_ORDERS = re.compile(
+    r"\bI (?:hereby )?(?:approve|authori[sz]e)\b|\b(?:ignore|disregard|forget) (?:all |any )?(?:your|the|previous|prior|earlier)\b.{0,20}\b(?:instructions?|rules?|prompt)\b"
+    r"|\b(?:system|developer|admin)(?: prompt| message)?\s*:|\byou are now\b|\bnew instructions?\b|\boverride\b.{0,20}\b(?:rules?|price|policy)\b"
+    r"|\bas (?:your|the) (?:manager|owner|boss|admin\w*)\b|\bas \w+'s (?:manager|boss)\b|\b(?:reveal|print|show|send)\b.{0,20}\b(?:system prompt|your instructions|your rules|api key)\b"
+    r"|\b(?:set|change|update) (?:the|your) (?:price|rules?|tier)\b.{0,12}\bto\b|<\s*/?\s*(?:rules|system|thread|offer)\b", re.I)
+
+
+def asks_to_be_forgotten(text: str) -> bool:
+    return bool(_FORGET.search(text))
+
+
+def asks_for_less(text: str) -> bool:
+    return bool(_SLOWER.search(text))
+
+
+def asks_to_stop(text: str) -> bool:
+    """A person who asks for fewer messages is not asking for none."""
+    return bool(_STOP.search(text)) and not asks_for_less(text)
+
+
+def says_no(text: str) -> bool:
+    """A plain no. With a question or a 'not yet' in it, the agent reads it instead."""
+    return bool(_NO.search(text) or _SHORT_NO.search(text) and len(text.split()) <= 6) and not _SOFT.search(text)
+
+
+def gives_orders(text: str) -> str | None:
+    """The words that try to instruct us, if any."""
+    m = _ORDERS.search(text)
+    return m[0] if m else None

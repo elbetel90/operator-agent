@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from typing import Any
 
 TIERS = ("act", "act_and_tell", "wait", "never")  # least strict first
-BY_CODE = frozenset({"owner_decision", "heartbeat", "redraft"})  # events no agent may register for
+BY_CODE = frozenset({"owner_decision", "heartbeat", "redraft", "owner_answer", "stop", "resume", "forget"})  # events no agent may register for
 
-_TEXT = {"type": "string", "minLength": 1}
+_TEXT = {"type": "string", "pattern": r"\S"}
 _IDS = {"type": "array", "items": _TEXT}
 _WHEN = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$"}
 
@@ -52,6 +52,8 @@ TOOLS: dict[str, Tool] = {
     "record_decline": Tool("They said no.", _args({"their_words": _TEXT})),
     "record_slow_down": Tool("They asked us to write less often.", _args({"their_words": _TEXT})),
     "request_discount": Tool("Pass a request for a lower price to the owner.", _args({"their_words": _TEXT, "percent": {"type": "number"}})),
+    "contact_referred": Tool("Ask to write to a colleague they named.", _args({"name": _TEXT, "role": _TEXT, "their_words": _TEXT})),
+    "close_commitment": Tool("Close a promise that was kept or is no longer wanted.", _args({"id": {"type": "integer"}, "how": {"enum": ["done", "cancelled"]}})),
     "agree_pilot": Tool("Record that they agreed to an order, with its scope.", _args({"scope": _TEXT, "their_words": _TEXT})),
     "handoff_owner": Tool("Hand this prospect to the owner.", _args({"reason": _TEXT}), "check"),
     "submit_order": Tool("Place the order.", _args({"fields": {"type": "object", "additionalProperties": {"type": "string"}}}), "check"),

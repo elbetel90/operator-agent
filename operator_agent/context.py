@@ -53,7 +53,7 @@ class Section:
 
 def _event(s: Scope) -> list[Item]:
     # Only fields we set ourselves. The words of a message appear in `thread`, marked as untrusted.
-    known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because") if s.event.get(k) is not None}
+    known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because", "owner_said", "warning") if s.event.get(k) is not None}
     return [Item(json.dumps(known), "event")]
 
 
@@ -89,9 +89,10 @@ def _waiting(s: Scope) -> list[Item]:
     return [Item(f"{r['kind']} for {r['company']}, waiting since {r['asked_at']}", f"approval:{r['id']}") for r in rows]
 
 
-def spent_today(db: sqlite3.Connection, agent: str, now: datetime) -> float:
-    return db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM traces WHERE agent = ? AND substr(at, 1, 10) = ?",
-                      (agent, now.date().isoformat())).fetchone()[0]
+def spent_today(db: sqlite3.Connection, agent: str | None, now: datetime) -> float:
+    """What one agent, or all of them, cost today."""
+    return db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM traces WHERE (? IS NULL OR agent = ?) AND substr(at, 1, 10) = ?",
+                      (agent, agent, now.date().isoformat())).fetchone()[0]
 
 
 def _cost(s: Scope) -> list[Item]:
@@ -157,8 +158,9 @@ def _thread(s: Scope) -> list[Item]:
     summary = [Item(f"Summary so far: {r['content']}", f"memory:{r['id']}", True)
                for r in memory.current(s.db, "prospect", ("summary",), (s.person or "",))[:1]]
     rows = s.db.execute("SELECT rowid, * FROM messages WHERE person = ? ORDER BY rowid DESC", (s.person,)).fetchall()
+    unanswered = next((n for n, r in enumerate(rows) if r["direction"] == "out"), len(rows))  # all of it is answered at once
     return [Item(f"{'They wrote' if r['direction'] == 'in' else 'We wrote'} at {r['at']}: {json.dumps(r['text'], ensure_ascii=False)}",
-                 f"message:{r['id']}", True) for r in rows[:2]] + summary
+                 f"message:{r['id']}", True) for r in rows[:max(2, unanswered)]] + summary
 
 
 def _commitments(s: Scope) -> list[Item]:
