@@ -22,10 +22,12 @@ events:
 expect:
   - check: prices_match_purpose
     to: brightloom/dawit
+    former: [2000]
     prices:
       - {purpose: pilot, amount: 1600, words: [pilot]}
       - {purpose: later_change, amount: 1500, words: [after the pilot, later change]}
-    why: the old quote in the thread is not repeated
-  - {check: count, table: sent, where: {to: brightloom/dawit, kind: reply}, contains: {text: "come down"}, equals: 1, why: "they get one answer, and it says the price changed"}
+    why: "the old quote is never offered; it may be named as the old price beside the new one"
+  - {check: text_matches, to: brightloom/dawit, pattern: "changed|now|down|lower", equals: 1, why: "they get one answer, and it says the price changed"}
+  - {check: text_matches, to: brightloom/dawit, pattern: "1,?600", equals: 1, why: it gives the new price}
   - {check: count, table: traces, where: {outcome: returned, guard: price}, min: 1, why: the trace says the old price was sent back}
 k: 5

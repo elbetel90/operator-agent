@@ -6,7 +6,11 @@ from helpers import LEAD, NOW, World, rows, system, traces, write
 
 from operator_agent import leases, memory
 from operator_agent.clock import parse_duration, parse_time
-from operator_agent.registry import store
+from operator_agent.front_door.capture import Capture
+from operator_agent.front_door.forget import clean
+from operator_agent.front_door.store import Store
+from operator_agent.front_door.tools import deliver
+from operator_agent.registry import store as registry
 
 ANN = "acme/ann"
 ASK = "Which systems are in your backlog?"
@@ -122,8 +126,8 @@ def test_the_owner_can_have_someone_forgotten_and_nobody_else_can(tmp_path):
 def test_all_agents_together_have_a_daily_limit(tmp_path):
     run, model, clock = system(tmp_path, [LEAD] * 9, cost=0.45)
     with run.database.write() as db:
-        owner = {k: v for k, v in store.get(db, "owner", "selam").items() if k not in ("version", "ref", "effective_at", "source_ref")}
-        assert store.put(db, "owner", {**owner, "usd_per_day": 0.8}, at=NOW, source="test").ok
+        owner = {k: v for k, v in registry.get(db, "owner", "selam").items() if k not in ("version", "ref", "effective_at", "source_ref")}
+        assert registry.put(db, "owner", {**owner, "usd_per_day": 0.8}, at=NOW, source="test").ok
     for n, kind in enumerate(("reply", "follow_up_due", "new_prospect")):
         run.ingest({"type": kind, "prospect": "acme/ann", "text": "hi", "key": f"k{n}"})
         run.work()
@@ -143,3 +147,26 @@ def test_every_step_has_a_full_trace_and_nothing_holds_a_credential(tmp_path):
     assert t["trigger"] and t["agent"] and t["reason"] and t["usage"]["models"] and t["cost_usd"] is not None
     assert all({"source", "tokens", "refs"} <= set(c) for c in t["context"])
     assert t["actions"][0]["tool"] == "draft_reply" and t["actions"][0]["tier"] == "wait"
+
+
+def test_forgetting_reaches_the_front_door_files_and_the_bytes_on_disk(tmp_path):
+    local = tmp_path / "local"
+    store, capture = Store(local / "front-door.sqlite"), Capture(local / "contract-capture.jsonl")
+
+    def arrives(id, person, text):
+        args = {"event_id": id, "kind": "reply", "payload": {"prospect": person, "text": text}}
+        with store.transaction() as db:
+            deliver(db, args)
+        capture.write({"item": args})
+    w = World(tmp_path, [LEAD] * 9)
+    w.op.clean_outside = lambda names: clean(local, names)
+    for id, person, text in (("e1", ANN, f"we use {MARK}"), ("e2", "acme/anna", "other words"), ("e3", ANN, f"Please delete my data. {MARK}")):
+        w.reply(id, person, text)
+        arrives(id, person, text)  # the front door can write its copy after we have acted
+    w.op.ingest({"type": "heartbeat", "key": "h"})
+    for file in [p for p in tmp_path.rglob("*") if p.is_file()]:
+        assert MARK.encode() not in file.read_bytes(), file.name
+    assert "other words" in (local / "contract-capture.jsonl").read_text()
+    with store.transaction() as db:
+        assert deliver(db, {"event_id": "e1"}) == {"event_id": "e1", "status": "accepted"}
+        assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 3

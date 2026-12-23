@@ -70,6 +70,7 @@ class Database:
     def _open(self, begin: str) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA secure_delete = ON")  # forgotten words are overwritten in the file, not only unlinked
         try:
             db.execute(begin)
             yield db

@@ -41,7 +41,7 @@ def test_the_step_keeps_proposals_and_a_trace_and_calls_no_service(tmp_path):
     run, _, _ = system(tmp_path, [{"reason": "answer the price question", "actions": [
         {"tool": "draft_reply", "args": {"text": "The pilot is 2,000 USD.", "claims": []}},
         {"tool": "submit_order", "args": {"fields": {}}},                       # not this agent's tool
-        {"tool": "book_call", "args": {"slot": "tomorrow", "with": "Ann"}}]}])  # not a time
+        {"tool": "book_call", "args": {"slot": "tomorrow", "with": "Ann"}}]}] * 3)  # not a time
     run.ingest(REPLY)
     assert run.work() == 1
     [action] = rows(run.database, "SELECT * FROM actions")
@@ -152,15 +152,26 @@ def test_a_step_that_lost_its_lease_saves_nothing(tmp_path):
 
 
 def test_a_model_failure_is_tried_again_and_then_reported(tmp_path):
-    run, model, clock = system(tmp_path, [ModelError(), "not json", "still not", "{}", ModelError()])
+    run, model, clock = system(tmp_path, [ModelError(), ModelError(), "not json", "still not", "{}", ModelError(), ModelError()])
     run.ingest(REPLY)
-    assert run.work() == run.work() == 0 and len(model.seen) == 1  # not again at once
+    assert run.work() == run.work() == 0 and len(model.seen) == 2  # the model and its backup, and not again at once
     for hour in (1, 2, 3):
         clock.advance_to(clock.at(f"t+{hour}h"))
         assert run.work() == 0
     assert rows(run.database, "SELECT status, attempts FROM events") == [{"status": "failed", "attempts": 3}]
     assert len(traces(run.database, "will_retry")) == 2 and len(traces(run.database, "failed")) == 1
     assert rows(run.database, "SELECT * FROM leases") == []
+
+
+def test_the_backup_model_finishes_the_step(tmp_path):
+    run, model, _ = system(tmp_path, [ModelError("HTTP 503"), nothing(), nothing()])
+    run.ingest(REPLY)
+    assert run.work() == 1
+    run.ingest({**REPLY, "key": "r2"})
+    run.work()
+    assert [s["tier"] for s in model.seen] == ["small", "mid", "small"]  # the next step tries the first model again
+    first, second = traces(run.database, "done")
+    assert first["usage"]["fell_back"] == "small to mid: HTTP 503" and "fell_back" not in second["usage"]
 
 
 def test_a_bad_answer_gets_another_turn(tmp_path):

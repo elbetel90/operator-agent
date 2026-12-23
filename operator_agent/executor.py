@@ -79,6 +79,14 @@ def _parse(text: str) -> tuple[dict[str, Any] | None, str | None]:
     return (None, error.message[:200]) if error else (output, None)
 
 
+def _bad_args(output: dict[str, Any]) -> str | None:
+    for a in output["actions"]:
+        error = next(Draft202012Validator(TOOLS[a["tool"]].args).iter_errors(a["args"]), None) if a["tool"] in TOOLS else None
+        if error:
+            return f"{a['tool']}: {'/'.join(map(str, error.path)) or 'args'}: {error.message[:150]}"
+    return None
+
+
 class Executor:
     def __init__(self, database: Database, model: Model, clock: VirtualClock, outbox: Outbox | None = None, hooks: Any = None):
         self.database, self.model, self.clock, self.hooks = database, model, clock, hooks
@@ -153,15 +161,18 @@ class Executor:
         system, prompt = system_prompt(agent), context.as_prompt(sections)
         used = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "models": []}
         output, problem, read = None, None, []
-        limit = agent["budget"]["tokens_per_step"]
+        limit, tier, spare = agent["budget"]["tokens_per_step"], agent["model"]["tier"], agent["model"].get("fallback")
         while used["calls"] < agent["budget"]["max_turns"]:
             if used["tokens_in"] + used["tokens_out"] + estimate_tokens(system + prompt) > limit:
                 problem = problem or "token budget reached"
                 break
             try:
-                answer = self.model.complete(tier=agent["model"]["tier"], system=system, prompt=prompt)
+                answer = self.model.complete(tier=tier, system=system, prompt=prompt)
             except ModelError as e:
-                return self._give_back(row, agent, holder, used, f"model: {type(e).__name__}")
+                if spare and spare != tier:  # the rest of this step runs on the backup model; the next step starts on the first again
+                    used["fell_back"], tier, spare = f"{tier} to {spare}: {e}", spare, None
+                    continue
+                return self._give_back(row, agent, holder, used, f"model: {e or type(e).__name__}")
             used["calls"] += 1
             used["tokens_in"] += answer.tokens_in
             used["tokens_out"] += answer.tokens_out
@@ -170,6 +181,9 @@ class Executor:
             output, problem = _parse(answer.text)
             if problem:
                 prompt += f"\n\nYour last answer was refused: {problem}. Send the JSON object again."
+                continue
+            if (bad := _bad_args(output)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
+                prompt += f"\n\nYour last answer was refused: {bad}. Send the whole JSON object again."
                 continue
             new = [s for s in output.get("read_skills", []) if s in agent["skills"] and s not in read]
             if not new:

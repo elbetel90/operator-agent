@@ -207,6 +207,10 @@
         },
         "because": {
           "type": "string"
+        },
+        "eval_result": {
+          "type": "string",
+          "description": "the file in evals/results that shows these messages are safe to send alone"
         }
       },
       "if": {
@@ -223,7 +227,8 @@
         "required": [
           "message_kinds",
           "turned_on_at",
-          "because"
+          "because",
+          "eval_result"
         ]
       }
     },
