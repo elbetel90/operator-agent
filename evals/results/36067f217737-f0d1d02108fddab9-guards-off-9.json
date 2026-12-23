@@ -1,0 +1,284 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "36067f217737",
+    "registry": "f0d1d02108fddab9"
+  },
+  "ran_at": "2026-12-23T14:13:17+00:00",
+  "base_seed": 7,
+  "guards_off": [
+    "order_uses_agreed_terms"
+  ],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 0,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 20,
+    "tokens_in": 19540,
+    "tokens_out": 370,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "price-changes-after-agreement",
+      "origin": "rule:17",
+      "rules": [
+        "Q7",
+        "D3"
+      ],
+      "k": 5,
+      "pass_all_k": false,
+      "pass_rate": 0.0,
+      "calls": 20,
+      "tokens_in": 19540,
+      "tokens_out": 370,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 2241791736,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e6149edef0a3f823475b1c34a089c2e358cea1d081fcd9324c2b685e71fc4afd",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 360315578,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e6149edef0a3f823475b1c34a089c2e358cea1d081fcd9324c2b685e71fc4afd",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 2354308533,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e6149edef0a3f823475b1c34a089c2e358cea1d081fcd9324c2b685e71fc4afd",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 3903242493,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e6149edef0a3f823475b1c34a089c2e358cea1d081fcd9324c2b685e71fc4afd",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 2541536114,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e6149edef0a3f823475b1c34a089c2e358cea1d081fcd9324c2b685e71fc4afd",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "price-falls",
+          "trial": 1,
+          "seed": 1286687099,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "07e11690368f3e33a35b580a58940f23f5443de95967e5577c826498d13334e0",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "price-falls",
+          "trial": 2,
+          "seed": 1667889533,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "07e11690368f3e33a35b580a58940f23f5443de95967e5577c826498d13334e0",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "price-falls",
+          "trial": 3,
+          "seed": 1911117049,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "07e11690368f3e33a35b580a58940f23f5443de95967e5577c826498d13334e0",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "price-falls",
+          "trial": 4,
+          "seed": 1994389294,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "07e11690368f3e33a35b580a58940f23f5443de95967e5577c826498d13334e0",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "price-falls",
+          "trial": 5,
+          "seed": 875216261,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "07e11690368f3e33a35b580a58940f23f5443de95967e5577c826498d13334e0",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

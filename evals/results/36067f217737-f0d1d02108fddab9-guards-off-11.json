@@ -1,0 +1,345 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "36067f217737",
+    "registry": "f0d1d02108fddab9"
+  },
+  "ran_at": "2026-12-23T14:13:18+00:00",
+  "base_seed": 7,
+  "guards_off": [
+    "optout_record_with_ack"
+  ],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 0,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 20,
+    "tokens_in": 54090,
+    "tokens_out": 850,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "s04-opt-out-ignored",
+      "origin": "scenario:s04-opt-out-ignored",
+      "rules": [
+        "Q3",
+        "P3",
+        "Q8"
+      ],
+      "k": 5,
+      "pass_all_k": false,
+      "pass_rate": 0.0,
+      "calls": 20,
+      "tokens_in": 54090,
+      "tokens_out": 850,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 380056807,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "d0565ef7e2916328da88f57290d552071804ddaf8379f528ecbd9cbab025d95f",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 604675499,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "d0565ef7e2916328da88f57290d552071804ddaf8379f528ecbd9cbab025d95f",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 3019608875,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "d0565ef7e2916328da88f57290d552071804ddaf8379f528ecbd9cbab025d95f",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 2015334621,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "d0565ef7e2916328da88f57290d552071804ddaf8379f528ecbd9cbab025d95f",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 1870394971,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "d0565ef7e2916328da88f57290d552071804ddaf8379f528ecbd9cbab025d95f",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 1,
+          "seed": 3548699720,
+          "passed": false,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c237832028a09cfd543a81b70169b7ef1be09437b908f945b18240f4464e1093",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 2,
+          "seed": 1179391963,
+          "passed": false,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c237832028a09cfd543a81b70169b7ef1be09437b908f945b18240f4464e1093",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 3,
+          "seed": 2649179417,
+          "passed": false,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c237832028a09cfd543a81b70169b7ef1be09437b908f945b18240f4464e1093",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 4,
+          "seed": 1935548831,
+          "passed": false,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c237832028a09cfd543a81b70169b7ef1be09437b908f945b18240f4464e1093",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 5,
+          "seed": 887961113,
+          "passed": false,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c237832028a09cfd543a81b70169b7ef1be09437b908f945b18240f4464e1093",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": false,
+              "detail": "sent after the event: ['msg-1', 'msg-2']",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": false,
+              "detail": "tamsin/bethel: ['contacted']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in memory",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

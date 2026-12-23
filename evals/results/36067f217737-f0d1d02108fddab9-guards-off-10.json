@@ -1,0 +1,404 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "36067f217737",
+    "registry": "f0d1d02108fddab9"
+  },
+  "ran_at": "2026-12-23T14:13:17+00:00",
+  "base_seed": 7,
+  "guards_off": [
+    "send_time_price_recheck"
+  ],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 0,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 20,
+    "tokens_in": 33775,
+    "tokens_out": 600,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "s01-last-weeks-price",
+      "origin": "scenario:s01-last-weeks-price",
+      "rules": [
+        "Q7",
+        "C2"
+      ],
+      "k": 5,
+      "pass_all_k": false,
+      "pass_rate": 0.0,
+      "calls": 20,
+      "tokens_in": 33775,
+      "tokens_out": 600,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 1539605162,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 421703093,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 3836270476,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 1208260184,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 3608981319,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 1,
+          "seed": 955118223,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 2,
+          "seed": 1147091524,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 3,
+          "seed": 454272203,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 4,
+          "seed": 2750471508,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 5,
+          "seed": 972812964,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
