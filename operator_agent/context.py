@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable
 
-from . import memory
+from . import memory, prices
 from .clock import parse_time
 from .model import estimate_tokens
 from .registry import store
@@ -53,7 +53,7 @@ class Section:
 
 def _event(s: Scope) -> list[Item]:
     # Only fields we set ourselves. The words of a message appear in `thread`, marked as untrusted.
-    known = {k: s.event[k] for k in ("type", "at", "prospect", "number") if s.event.get(k) is not None}
+    known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because") if s.event.get(k) is not None}
     return [Item(json.dumps(known), "event")]
 
 
@@ -85,8 +85,8 @@ def _due_commitments(s: Scope) -> list[Item]:
 
 
 def _waiting(s: Scope) -> list[Item]:
-    rows = s.db.execute("SELECT id, tool, company, at FROM actions WHERE status = 'waiting' ORDER BY id").fetchall()
-    return [Item(f"{r['tool']} for {r['company']}, waiting since {r['at']}", f"action:{r['id']}") for r in rows]
+    rows = s.db.execute("SELECT * FROM approvals WHERE status = 'waiting' ORDER BY id").fetchall()
+    return [Item(f"{r['kind']} for {r['company']}, waiting since {r['asked_at']}", f"approval:{r['id']}") for r in rows]
 
 
 def spent_today(db: sqlite3.Connection, agent: str, now: datetime) -> float:
@@ -126,7 +126,8 @@ def _prospect_card(s: Scope) -> list[Item]:
 
 
 def _offer(s: Scope) -> list[Item]:
-    out = []
+    out = [Item(f"We quoted this person {then:g} {money} for {purpose}. It is now {now:g} {money}. Say that it changed.", "outbox")
+           for purpose, then, now, money in prices.changed_quotes(s.db, s.person, s.products)]
     for p in s.products:
         lines = [f"{p['name']} ({p['id']}): {p['delivers']}"]
         lines += [f"Price, {x['purpose']}: {x['amount']:g} {x['currency']}, {x['unit']}." for x in p["prices"]]

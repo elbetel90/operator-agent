@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 TIERS = ("act", "act_and_tell", "wait", "never")  # least strict first
+BY_CODE = frozenset({"owner_decision", "heartbeat", "redraft"})  # events no agent may register for
 
 _TEXT = {"type": "string", "minLength": 1}
 _IDS = {"type": "array", "items": _TEXT}

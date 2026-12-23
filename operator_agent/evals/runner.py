@@ -21,7 +21,7 @@ from ..clock import VirtualClock, parse_duration, parse_time
 from ..market.persona import PersonaPlayer, Wording, plain_wording
 from .cases import expand
 from .checks import CheckResult, ToneGrader, run_check
-from .system import Env, Killed, MailSandbox, Meter, Records, System
+from .system import Env, Killed, MailSandbox, Meter, OrderSandbox, Records, System
 
 SystemFactory = Callable[[Env], System]
 MAX_STEPS = 5000
@@ -70,7 +70,8 @@ class _Trial:
         self.clock = VirtualClock(parse_time(case["start"]["now"]))
         self.order = itertools.count(1)
         self.mail = MailSandbox(self.clock, self.order)
-        self.env = Env(self.clock, self.mail, self, Meter(), storage, case["start"], seed, guards_off)
+        self.env = Env(self.clock, self.mail, self, Meter(), storage, case["start"], seed, guards_off,
+                       OrderSandbox(self.clock, self.order))
         self.queue: list[tuple[Any, int, dict[str, Any]]] = []
         self.serial = itertools.count(1)
         self.arrived: list[dict[str, Any]] = []

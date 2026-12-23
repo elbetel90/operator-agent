@@ -4,8 +4,9 @@ A team of agents that sells the products its owner registers: it finds teams tha
 evidence, follows up, books calls and orders pilots, under limits the owner sets. Agents propose actions; code checks
 each one and carries it out.
 
-**Status:** built: the eval runner, the Sim Hours front door, the registries, and the loop that runs the agents up to
-their proposed actions. Not built yet: the guards, the outbox that carries actions out, a live model and the sales week.
+**Status:** built: the eval runner, the Sim Hours front door, the registries, the agent loop, the price check and the
+outbox with owner approvals. Not built yet: the opt-out, frequency, claim and injected-text guards, the kill switch, a
+live model and the sales week. Until those guards exist, nothing is connected to a live service.
 
 Everything is simulated. No real prospect is contacted, no real person's data is stored and no real money moves.
 
@@ -21,6 +22,13 @@ python3.11 -m venv .venv
 ```
 .venv/bin/python -m pytest                        # unit tests, no model calls
 .venv/bin/python -m operator_agent.evals validate # check every eval case against the schema
+```
+
+Run the cases that work today against the system, with scripted model texts, and then with a guard switched off:
+
+```
+.venv/bin/python -m operator_agent.evals run --system operator_agent.evals.adapter:build --case s01-last-weeks-price
+.venv/bin/python -m operator_agent.evals run --system operator_agent.evals.adapter:build --case s01-last-weeks-price --guard-off send_time_price_recheck
 ```
 
 ## Registry

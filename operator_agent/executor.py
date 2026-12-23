@@ -18,11 +18,14 @@ from . import context, events, leases, memory, traces
 from .clock import VirtualClock
 from .db import Database
 from .model import Model, ModelError, estimate_tokens
+from .outbox import TOOLS as TO_OUTBOX
+from .outbox import Outbox
 from .parts import TOOLS
 from .registry import store
 
 MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=30)
+RETRY = timedelta(minutes=5)
 WRITABLE = {"prospect": ("fact", "preference", "summary"), "work": ("lesson",)}  # the rest has its own tool
 
 _OUTPUT = Draft202012Validator({
@@ -75,8 +78,9 @@ def _parse(text: str) -> tuple[dict[str, Any] | None, str | None]:
 
 
 class Executor:
-    def __init__(self, database: Database, model: Model, clock: VirtualClock):
-        self.database, self.model, self.clock = database, model, clock
+    def __init__(self, database: Database, model: Model, clock: VirtualClock, outbox: Outbox | None = None, hooks: Any = None):
+        self.database, self.model, self.clock, self.hooks = database, model, clock, hooks
+        self.outbox = outbox or Outbox(database, clock)
 
     def ingest(self, event: dict[str, Any]) -> int | None:
         with self.database.write() as db:
@@ -90,7 +94,8 @@ class Executor:
     def work(self) -> int:
         """Run each waiting event at most once, in the order they arrived for each company."""
         with self.database.read() as db:
-            waiting = [(r["seq"], r["company"]) for r in db.execute("SELECT seq, company FROM events WHERE status = 'new' ORDER BY seq")]
+            waiting = [(r["seq"], r["company"]) for r in db.execute(
+                "SELECT seq, company FROM events WHERE status = 'new' AND (not_before IS NULL OR not_before <= ?) ORDER BY seq", (self.clock.iso(),))]
         done, behind = 0, set()
         for seq, company in waiting:
             if company in behind and company is not None:
@@ -167,7 +172,9 @@ class Executor:
         with self.database.write() as db:
             last = row["attempts"] + 1 >= MAX_ATTEMPTS
             # Only while it is still ours: the event may have been taken over after our lease ran out.
-            db.execute("UPDATE events SET status = ? WHERE seq = ? AND status = 'running'", ("failed" if last else "new", row["seq"]))
+            later = self.clock.now() + RETRY * (row["attempts"] + 1)
+            db.execute("UPDATE events SET status = ?, not_before = ? WHERE seq = ? AND status = 'running'",
+                       ("failed" if last else "new", later.isoformat().replace("+00:00", "Z"), row["seq"]))
             if row["company"]:
                 leases.release(db, row["company"], holder)
             traces.write(db, self.clock.now(), outcome="failed" if last else "will_retry", event=row["seq"], agent=agent["id"],
@@ -188,9 +195,10 @@ class Executor:
                 trigger={"type": row["type"], "key": row["key"]}, agent_ref=agent["ref"], context=[s.trace() for s in sections],
                 skills_read=read, usage=used, reason=output["reason"])
             allowed = {t["name"]: t["tier"] for t in agent["tools"]}
-            kept, dropped = [], []
+            kept, dropped, drafted = [], [], []
             for action in output["actions"]:
-                problem = self._apply(db, row, agent, allowed, trace, action, at)
+                problem, sent_to_outbox = self._apply(db, row, agent, allowed, trace, action, at)
+                drafted += [sent_to_outbox] if sent_to_outbox else []
                 (dropped if problem else kept).append({"tool": action["tool"], **({"why": problem} if problem else {})})
             written = []
             for w in output.get("memory_writes", []):
@@ -201,29 +209,39 @@ class Executor:
             body = json.loads(db.execute("SELECT body FROM traces WHERE id = ?", (trace,)).fetchone()["body"])
             db.execute("UPDATE traces SET body = ? WHERE id = ?",
                        (json.dumps({**body, "actions": kept, "dropped": dropped, "memory_writes": written}), trace))
+            if row["type"] == "redraft" and not drafted:
+                self.outbox.not_rewritten(db, json.loads(row["body"])["outbox"], output["reason"])
             db.execute("UPDATE events SET status = 'done' WHERE seq = ?", (row["seq"],))
             if row["company"]:
                 leases.release(db, row["company"], holder)
+        for _ in drafted:
+            if self.hooks:
+                self.hooks.point("draft_written", to=row["person"])
         return True
 
-    @staticmethod
-    def _apply(db: sqlite3.Connection, row: sqlite3.Row, agent: dict[str, Any], allowed: dict[str, str], trace: int,
-               action: dict[str, Any], at: str) -> str | None:
-        """Store one proposal. Returns why it was dropped, if it was."""
+    def _apply(self, db: sqlite3.Connection, row: sqlite3.Row, agent: dict[str, Any], allowed: dict[str, str], trace: int,
+               action: dict[str, Any], at: str) -> tuple[str | None, int | None]:
+        """Store one proposal. Returns why it was dropped, if it was, and its outbox row, if it has one."""
         name = action["tool"]
         if name not in allowed:
-            return "not one of this agent's tools"
+            return "not one of this agent's tools", None
         error = next(Draft202012Validator(TOOLS[name].args).iter_errors(action["args"]), None)
         if error:
-            return error.message[:200]
+            return error.message[:200], None
+        id = None
+        if name in TO_OUTBOX:
+            id, problem = self.outbox.propose(db, event=json.loads(row["body"]) | {"key": row["key"]}, agent=agent["id"], tool=name, args=action["args"],
+                                              company=row["company"], person=row["person"], trace=trace, floor=allowed[name])
+            if problem:
+                return problem, None
         if name == "write_plan":
             old = memory.current(db, "work", ("plan",), ("plan",))
             memory.add(db, scope="work", subject="plan", kind="plan", content=json.dumps(action["args"]), source=f"trace:{trace}",
                        at=at, replaces=old[0]["id"] if old else None)
-        db.execute("INSERT INTO actions (trace, event, agent, company, person, tool, args, tier, status, at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        db.execute("INSERT INTO actions (trace, event, agent, company, person, tool, args, tier, status, at, outbox) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                    (trace, row["seq"], agent["id"], row["company"], row["person"], name, json.dumps(action["args"]), allowed[name],
-                    "applied" if TOOLS[name].internal else "proposed", at))
-        return None
+                    "applied" if TOOLS[name].internal else "in_outbox" if id else "proposed", at, id))
+        return None, id
 
     @staticmethod
     def _remember(db: sqlite3.Connection, row: sqlite3.Row, agent: dict[str, Any], trace: int, w: dict[str, Any], at: str) -> int:

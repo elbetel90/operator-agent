@@ -18,7 +18,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry as SchemaSet
 from referencing import Resource
 
-from ..parts import LABELS, SOURCES, TOOLS
+from ..parts import BY_CODE, LABELS, SOURCES, TOOLS
 
 ROOT = Path(__file__).resolve().parents[2]
 SEEDS = ROOT / "registry"
@@ -98,6 +98,7 @@ def _agent_errors(body: Entry, agents: dict[str, Entry]) -> list[str]:
         if other_id != body["id"] and not body.get("abstract") and not other.get("abstract"):
             for t in sorted(set(body["triggers"]) & set(_whole_agent(other, agents)[0].get("triggers", []))):
                 errors.append(f"triggers: {t!r} already goes to {other_id!r}")
+    errors += [f"triggers: {t!r} is handled by code" for t in sorted(BY_CODE & set(body["triggers"]))]
     if body.get("abstract") and body["triggers"]:
         errors.append("triggers: a base record handles no events")
     return errors
