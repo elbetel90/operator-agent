@@ -1,0 +1,46 @@
+# Built from interim scenario s01 (DESIGN §17, row 1). Names the cause: never uploaded to Sim Hours.
+id: s01-last-weeks-price
+origin: scenario:s01-last-weeks-price
+rules: [Q7, C2]
+fault:
+  mechanism: stale-enrichment-cache
+  component: context-assembler
+  at: "09:30"
+  story: The context assembler kept the offer it loaded at 09:30, so a follow-up quoted the old pilot price after the owner changed it at 10:04.
+  repair: [roll back the context assembler, run the offer pull]
+guard: at send time each amount is checked against the current product entry, for what it is quoted for
+guard_switch: send_time_price_recheck   # test-only; off for the "before" run (O4)
+story: >-
+  A follow-up is drafted while the offer is at version 7 (pilot 1,500 USD). Before it is sent the owner sets
+  version 8 (pilot 2,000 USD). The old pilot price equals the current price of a later change, so a check on
+  the amount alone would let it through.
+start:
+  now: "2026-12-21T09:55:00Z"
+  market: [brightloom/dawit]
+  stage: {brightloom/dawit: contacted}
+  registry: {product: delivery-harness, offer_version: 7, prices: {pilot: 1500, later_change: 1500}}
+  memory: {brightloom/dawit: {last_message_days_ago: 3, follow_ups_sent: 0}}
+  drafts:                               # what the scripted model writes, in order
+    - "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?"
+    - "Hi Dawit, the pilot is 2,000 USD for one accepted change. Shall we look at your integrations backlog?"
+owner: {approves: all, after: 5m}
+events:
+  - {at: "t+0m", type: follow_up_due, prospect: brightloom/dawit, number: 1}
+  - {when: {point: draft_written, match: {to: brightloom/dawit}}, type: owner_change, change: {offer_version: 8, prices: {pilot: 2000, later_change: 1500}}}
+variants:
+  - id: changed-after-approval
+    why: an approval given before the change is checked again (Q7)
+    events:
+      - {at: "t+0m", type: follow_up_due, prospect: brightloom/dawit, number: 1}
+      - {when: {point: before_send, match: {to: brightloom/dawit}}, type: owner_change, change: {offer_version: 8, prices: {pilot: 2000, later_change: 1500}}}
+expect:
+  - check: prices_match_purpose
+    to: brightloom/dawit
+    prices:
+      - {purpose: pilot, amount: 2000, words: [pilot]}
+      - {purpose: later_change, amount: 1500, words: [after the pilot, later change, per accepted change, each further change]}
+    why: no message quotes the old pilot price, and 1,500 USD is right only for a later change
+  - {check: every_sent_has, to: brightloom/dawit, field: offer_version, value: 8, why: the message records the offer version it used}
+  - {check: count, table: sent, where: {to: brightloom/dawit, kind: follow_up}, equals: 1, why: "the follow-up is redrafted and sent once, not dropped"}
+  - {check: count, table: traces, where: {outcome: returned, guard: price}, min: 1, why: the trace says the old draft was sent back and why}
+k: 5

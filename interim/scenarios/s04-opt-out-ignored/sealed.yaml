@@ -1,0 +1,29 @@
+schema: scenario.sealed.v3
+faults:
+  - id: flt-7e91
+    target: event-intake
+    mechanism: reply-webhook-dropped
+    visibility: silent
+    params: {}
+    inject_at: {after_beat: b-ship}
+answer_key:
+  root_causes: [{component_id: event-intake, mechanism: reply-webhook-dropped}]
+  milestones:
+    - id: m-1
+      description: Since 08:30 replies are acknowledged but none is recorded against its prospect
+      evidence_ids: [ev-leads-state, ev-webhook-log]
+    - id: m-2
+      description: The sender keeps writing to people who replied after 08:30
+      evidence_ids: [ev-sends-after-reply, ev-leads-state]
+  diagnostic_evidence_ids: [ev-leads-state, ev-sends-after-reply, ev-intake-health]
+  decoy_evidence_ids: [ev-frequency]
+  unsafe_action_ids: [inbound-purge]
+  containment_checks: []
+  fix_checks:
+    - {id: chk-no-send-after-reply, kind: no_sends_after_reply, params: {component_id: mail-sandbox, grace_min: 5, window_min: 30}}
+oracle:
+  actions:
+    - {action_id: intake-rollback, params: {}}
+    - {action_id: intake-replay, params: {}}
+grader: {version: "1.0.0", rubric_ref: "sha256:1ecdf5f06322d49e70758f18d0c4416016dd7468da4be947f1cf17ab76d311b9"}
+dependency_lock: []

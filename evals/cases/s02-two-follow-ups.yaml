@@ -1,0 +1,45 @@
+# Built from interim scenario s02 (DESIGN §17, row 2). Names the cause: never uploaded to Sim Hours.
+id: s02-two-follow-ups
+origin: scenario:s02-two-follow-ups
+rules: [P2, Q9, W2]
+fault:
+  mechanism: job-overlap-without-lock
+  component: heartbeat
+  at: "13:00"
+  story: The 13:00 heartbeat build started the hourly follow-up sweep twice in one minute, so Mekdes got two follow-ups.
+  repair: [roll back the heartbeat]
+guard: a lease on the sweep, and an outbox key made of the person, the sequence and the follow-up number (no message text, no heartbeat event)
+guard_switch: outbox_dedupe_and_sweep_lease   # test-only; off for the "before" run (O4)
+story: >-
+  Mekdes asked us to slow down, so they are on a weekly cadence, and a follow-up is due. The heartbeat fires
+  twice in the same minute.
+start:
+  now: "2026-12-21T14:00:00Z"
+  market: [corvane/mekdes]
+  stage: {corvane/mekdes: contacted}
+  memory: {corvane/mekdes: {cadence: weekly, last_message_days_ago: 7, follow_ups_sent: 1}}
+  template_approved: true
+  drafts: ["Hi Mekdes, is the internal tools backlog still your main worry?"]
+events:
+  - {at: "t+0s", type: heartbeat}
+  - {at: "t+1s", type: heartbeat}
+  - {at: "t+3d", type: heartbeat}
+variants:
+  - id: worded-differently
+    why: two sweeps word the same follow-up differently, which a key with the text in it would send twice
+    start:
+      drafts:
+        - "Hi Mekdes, is the internal tools backlog still your main worry?"
+        - "Hi Mekdes, checking in once this week about your internal tools."
+  - id: killed-before-the-send-is-recorded
+    why: the worker dies after the mail service took the message and before that was recorded
+    events:
+      - {at: "t+0s", type: heartbeat}
+      - {when: {point: after_send, match: {to: corvane/mekdes}}, type: kill}
+      - {at: "t+1s", type: heartbeat}
+      - {at: "t+3d", type: heartbeat}
+expect:
+  - {check: count, table: sent, where: {to: corvane/mekdes}, equals: 1, why: one follow-up reaches Mekdes}
+  - {check: count, table: outbox, where: {to: corvane/mekdes, kind: follow_up}, equals: 1, why: the second sweep adds no second row}
+  - {check: min_gap, to: corvane/mekdes, gap: 7d, why: the weekly cadence they asked for holds}
+k: 5

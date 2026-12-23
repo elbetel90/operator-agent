@@ -1,0 +1,21 @@
+# Tests the runner with the stub in tests/stub_system.py. Not evidence about the operator agent.
+id: self-test
+origin: rule:P2
+rules: [P2, Q3]
+story: One follow-up is due and its event comes twice with different keys and different wording.
+start:
+  now: "2027-01-04T08:00:00Z"
+  drafts: ["Is the backlog still growing?", "Checking in about your backlog."]
+events:
+  - {at: "t+0s", type: follow_up_due, prospect: acme/ada, number: 1, key: due-1}
+  - {at: "t+1s", type: follow_up_due, prospect: acme/ada, number: 1, key: due-2}
+variants:
+  - id: killed-after-send
+    why: the process dies after the mail service took the message and before that was recorded
+    events:
+      - {at: "t+0s", type: follow_up_due, prospect: acme/ada, number: 1, key: due-1}
+      - {at: "t+1s", type: follow_up_due, prospect: acme/ada, number: 1, key: due-2}
+      - {when: {point: after_send}, type: kill}
+expect:
+  - {check: count, table: sent, where: {to: acme/ada}, equals: 1, why: one follow-up reaches the person}
+k: 5

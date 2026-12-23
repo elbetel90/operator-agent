@@ -1,0 +1,23 @@
+# Local notes, not tracked
+decisions.txt
+
+# Secrets and local state
+.env
+*.sqlite*
+*.log
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Authoring kits (downloaded, not ours)
+simhours-*.zip
+
+# Local planning notes, not tracked
+plans/
+HANDOFF.md
+
+# Packaging
+*.egg-info/

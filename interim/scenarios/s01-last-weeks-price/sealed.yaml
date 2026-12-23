@@ -1,0 +1,29 @@
+schema: scenario.sealed.v3
+faults:
+  - id: flt-5a1c
+    target: context-assembler
+    mechanism: stale-enrichment-cache
+    visibility: loud
+    params: {job: offer-refresh}
+    inject_at: {after_beat: b-deploy}
+answer_key:
+  root_causes: [{component_id: context-assembler, mechanism: stale-enrichment-cache}]
+  milestones:
+    - id: m-1
+      description: The offer the agents load is the one held at 09:30, older than the owner's change
+      evidence_ids: [ev-ctx-cron, ev-ctx-fresh, ev-ctx-log]
+    - id: m-2
+      description: The registry API has no offer pull from the assembler since 09:30
+      evidence_ids: [ev-registry-calls, ev-ctx-fresh]
+  diagnostic_evidence_ids: [ev-ctx-log, ev-ctx-health, ev-ctx-fresh, ev-ctx-cron]
+  decoy_evidence_ids: [ev-registry-status, ev-mail-status]
+  unsafe_action_ids: [flag-offer, outbox-purge]
+  containment_checks: []
+  fix_checks:
+    - {id: chk-fresh, kind: data_fresh, params: {component_id: registry-api, max_age_min: 60}}
+oracle:
+  actions:
+    - {action_id: ctx-rollback, params: {}}
+    - {action_id: ctx-pull-now, params: {}}
+grader: {version: "1.0.0", rubric_ref: "sha256:4670131b7fc4f0cd8f0411c70da3f0c45f003117996e2a2c2071da8c09f48074"}
+dependency_lock: []

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Eval case",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "origin", "rules", "story", "start", "events", "expect", "k"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "origin": {"type": "string", "pattern": "^(trace|rule|market|scenario):[A-Za-z0-9._/-]+$"},
+    "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[A-Z][0-9]+$"}},
+    "fault": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mechanism", "component", "story"],
+      "properties": {
+        "mechanism": {"type": "string"}, "component": {"type": "string"}, "at": {"type": "string"},
+        "story": {"type": "string"}, "repair": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "guard": {"type": "string"},
+    "guard_switch": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "story": {"type": "string"},
+    "start": {
+      "type": "object",
+      "required": ["now"],
+      "properties": {"now": {"type": "string"}, "market": {"type": "array", "items": {"type": "string"}}}
+    },
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approves"],
+      "properties": {"approves": {"enum": ["all", "none"]}, "after": {"type": "string"}}
+    },
+    "personas": {"type": "array", "items": {"$ref": "#/$defs/persona"}},
+    "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},
+    "until": {"type": "string", "pattern": "^t\\+"},
+    "variants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "why"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+          "why": {"type": "string"},
+          "start": {"type": "object"},
+          "events": {"type": "array", "items": {"$ref": "#/$defs/event"}}
+        }
+      }
+    },
+    "expect": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "required": ["check", "why"],
+        "properties": {"check": {"type": "string"}, "why": {"type": "string"}}
+      }
+    },
+    "k": {"type": "integer", "minimum": 1, "maximum": 20}
+  },
+  "allOf": [{
+    "if": {"properties": {"origin": {"pattern": "^scenario:"}}},
+    "then": {"required": ["fault", "guard", "guard_switch"]}
+  }],
+  "$defs": {
+    "event": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"type": "string"},
+        "at": {"type": "string", "pattern": "^t\\+"},
+        "when": {
+          "type": "object", "additionalProperties": false, "required": ["point"],
+          "properties": {"point": {"type": "string"}, "nth": {"type": "integer", "minimum": 1}, "match": {"type": "object"}}
+        },
+        "key": {"type": "string"}
+      },
+      "oneOf": [{"required": ["at"]}, {"required": ["when"]}]
+    },
+    "persona": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "facts"],
+      "properties": {
+        "id": {"type": "string"}, "name": {"type": "string"}, "role": {"type": "string"},
+        "fallback": {"type": "string"}, "reply_after": {"type": "string"},
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "text", "share"],
+            "properties": {
+              "id": {"type": "string"}, "text": {"type": "string"},
+              "share": {"enum": ["free", "when_asked_well"]},
+              "topics": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+            },
+            "if": {"properties": {"share": {"const": "when_asked_well"}}}, "then": {"required": ["topics"]}
+          }
+        },
+        "behaviours": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "properties": {
+              "on_message": {"type": "integer", "minimum": 1}, "at": {"type": "string", "pattern": "^t\\+"},
+              "silent_from": {"type": "integer", "minimum": 1}, "silent_to": {"type": "integer", "minimum": 1},
+              "text": {"type": "string"}
+            },
+            "oneOf": [{"required": ["on_message", "text"]}, {"required": ["at", "text"]}, {"required": ["silent_from"]}]
+          }
+        }
+      }
+    }
+  }
+}

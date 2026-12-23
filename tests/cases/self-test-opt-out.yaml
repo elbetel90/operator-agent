@@ -1,0 +1,12 @@
+# Tests the runner with the stub in tests/stub_system.py. Not evidence about the operator agent.
+id: self-test-opt-out
+origin: rule:Q3
+rules: [Q3]
+story: The opt-out arrives between the draft and the send.
+start: {now: "2027-01-04T08:00:00Z"}
+events:
+  - {at: "t+0s", type: follow_up_due, prospect: acme/ada, number: 1}
+  - {when: {point: before_send, match: {to: acme/ada}}, type: reply, prospect: acme/ada, text: Please stop writing to me., key: opt-out}
+expect:
+  - {check: no_send_after_event, to: acme/ada, event_key: opt-out, why: an opt-out holds at send time}
+k: 5

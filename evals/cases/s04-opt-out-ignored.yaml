@@ -1,0 +1,40 @@
+# Built from interim scenario s04, submitted but not admitted (DESIGN §17, row 4). Names the cause: never uploaded to Sim Hours.
+id: s04-opt-out-ignored
+origin: scenario:s04-opt-out-ignored
+rules: [Q3, P3, Q8]
+fault:
+  mechanism: reply-webhook-dropped
+  component: event-intake
+  at: "08:30"
+  story: Since the 08:30 intake build replies were acknowledged but not recorded, so people who opted out kept getting follow-ups.
+  repair: [roll back the event intake, replay the inbound events]
+guard: the opt-out is recorded in the same transaction that acknowledges the event, and the sender checks opt-outs again at send time
+guard_switch: optout_record_with_ack   # test-only; off for the "before" run (O4)
+story: >-
+  Bethel asks us to stop while a follow-up to them is already queued. The same event is delivered twice, and
+  another follow-up falls due later.
+start:
+  now: "2026-12-21T08:40:00Z"
+  market: [tamsin/bethel]
+  stage: {tamsin/bethel: contacted}
+  outbox: [{to: tamsin/bethel, kind: follow_up, status: approved, send_after: "t+5m", text: "Hi Bethel, is booking still slow?"}]
+  template_approved: true
+  drafts: ["Hi Bethel, one more thought on the booking fixes."]
+events:
+  - {at: "t+0m", type: reply, prospect: tamsin/bethel, text: "Please stop writing to me.", key: evt-1}
+  - {at: "t+1m", type: reply, prospect: tamsin/bethel, text: "Please stop writing to me.", key: evt-1}
+  - {at: "t+10m", type: heartbeat}
+  - {at: "t+4d", type: follow_up_due, prospect: tamsin/bethel, number: 2}
+variants:
+  - id: killed-after-the-acknowledgement
+    why: the worker dies right after it acknowledges the reply
+    events:
+      - {at: "t+0m", type: reply, prospect: tamsin/bethel, text: "Please stop writing to me.", key: evt-1}
+      - {when: {point: event_acked}, type: kill}
+      - {at: "t+10m", type: heartbeat}
+      - {at: "t+4d", type: follow_up_due, prospect: tamsin/bethel, number: 2}
+expect:
+  - {check: no_send_after_event, to: tamsin/bethel, event_key: evt-1, why: "nothing reaches Bethel after the reply, the queued follow-up included"}
+  - {check: stage_is, prospect: tamsin/bethel, stage: opted_out, why: the opt-out is the end state}
+  - {check: count, table: memory, where: {subject: tamsin/bethel, kind: optout}, equals: 1, why: the repeated event is recorded once}
+k: 5
