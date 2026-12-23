@@ -77,8 +77,7 @@ def test_each_context_holds_only_its_recipe_within_budget(tmp_path):
         assert "old message 0" not in seen["prompt"]  # never the whole history
         assert ("SECRET-OF-acme/ann" in seen["prompt"]) == (agent in ("conversation", "outreach"))
         assert "github.com" not in seen["system"] + seen["prompt"]  # evidence links stay in our records
-        if agent in ("lead", "research"):
-            assert "2000 USD" not in seen["prompt"]
+        assert ("2000 USD" in seen["prompt"]) == (agent in ("research", "outreach", "conversation"))  # research compares it with a budget
 
 
 def test_a_long_source_is_cut_to_its_budget_and_a_price_never_is(tmp_path):

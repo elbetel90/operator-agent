@@ -44,7 +44,7 @@ TOOLS: dict[str, Tool] = {
     "report_owner": Tool("Tell the owner something.", _args({"text": _TEXT, "at_risk": {"type": "boolean"}}), "check"),
     "search_market": Tool("Find companies in the market directory.", _args({"query": _TEXT})),
     "qualify": Tool("Record whether the company fits.", _args(
-        {"fit": {"type": "boolean"}, "product": _TEXT, "signs_met": _IDS, "signs_unknown": _IDS, "reason": _TEXT}, {"decides": _TEXT})),
+        {"fit": {"type": "boolean"}, "product": _TEXT, "signs_met": _IDS, "signs_unknown": _IDS, "reason": _TEXT}, {"decides": {**_TEXT, "description": "The id of the person to write to, as it stands in the card: the one who decides, or most likely does. Needed for a fit."}})),
     "draft_message": Tool("Propose a first message or a follow-up.", _DRAFT, "check"),
     "schedule_followup": Tool("Set the next follow-up.", _args({"at": _WHEN, "why": _TEXT})),
     "draft_reply": Tool("Propose an answer to their message.", _DRAFT, "check"),
@@ -64,11 +64,11 @@ TOOLS: dict[str, Tool] = {
 
 # What each context source holds. An agent whose record keeps something out cannot use a source that holds it.
 SOURCES: dict[str, frozenset[str]] = {name: frozenset(holds) for name, holds in {
-    "event": (), "goal": (), "plan": (), "lessons": (), "cost_so_far": (), "fit_signs": (), "rules": (), "voice": (),
+    "event": (), "goal": (), "plan": (), "lessons": (), "cost_so_far": (), "rules": (), "voice": (),
     "templates": (), "edit_lessons": (), "calendar": (), "commitments": (), "order_status": (),
     "pipeline_counts": ("pipeline_counts", "other_prospects"),
     "due_commitments": ("other_prospects",), "waiting_approvals": ("other_prospects",),
     "company": ("personal_facts",), "prospect_card": ("personal_facts",), "thread": ("message_text",),
-    "offer": ("prices",), "signed_terms": ("prices",), "channel": ("delivery_contract",),
+    "offer": ("prices",), "fit_signs": ("prices",), "signed_terms": ("prices",), "channel": ("delivery_contract",),
 }.items()}
 LABELS = frozenset().union(*SOURCES.values())

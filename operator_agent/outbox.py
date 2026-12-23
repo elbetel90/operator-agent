@@ -472,7 +472,7 @@ class Outbox:
         """Set the next follow-up from the rules, or leave the prospect dormant after the last one."""
         state = db.execute("SELECT * FROM pipeline WHERE person = ?", (person,)).fetchone()
         cadence, frequency = people.rule_check(db, "follow_up"), people.rule_check(db, "frequency")
-        if state is None or cadence is None or state["stage"] in ("opted_out", "declined", "handed_to_owner"):
+        if state is None or cadence is None or state["stage"] in ("opted_out", "declined", "handed_to_owner", "unfit"):
             return
         if number >= len(cadence["after"]):
             db.execute("UPDATE pipeline SET stage = 'dormant', follow_ups = ?, next_step = NULL, next_at = NULL, updated_at = ? WHERE person = ?",

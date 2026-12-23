@@ -182,7 +182,7 @@ class Executor:
             if problem:
                 prompt += f"\n\nYour last answer was refused: {problem}. Send the JSON object again."
                 continue
-            if (bad := _bad_args(output)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
+            if (bad := _bad_args(output) or self._against_records(output, row["company"])) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
                 prompt += f"\n\nYour last answer was refused: {bad}. Send the whole JSON object again."
                 continue
             new = [s for s in output.get("read_skills", []) if s in agent["skills"] and s not in read]
@@ -193,6 +193,10 @@ class Executor:
         if output is None:
             return self._give_back(row, agent, holder, used, problem or "no answer")
         return self._save(row, agent, holder, sections, used, output, read)
+
+    def _against_records(self, output: dict[str, Any], company: str | None) -> str | None:
+        with self.database.read() as db:
+            return next((f"{a['tool']}: {why}" for a in output["actions"] if a["tool"] in TOOLS and (why := actions.problem(db, a["tool"], a["args"], company))), None)
 
     def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str) -> bool:
         """The step failed. Its event waits for another try, and after the last one it is reported."""

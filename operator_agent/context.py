@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable
 
-from . import memory, prices
+from . import memory, prices, research
 from .clock import parse_time
 from .model import estimate_tokens
 from .registry import store
@@ -104,7 +104,8 @@ def _cost(s: Scope) -> list[Item]:
 
 
 def _fit_signs(s: Scope) -> list[Item]:
-    return [Item(f"{p['id']}: {p['for_whom']} Signs: " + " ".join(f"({f['id']}) {f['text']}" for f in p["fit_signs"]), p["ref"])
+    return [Item(f"{p['id']}: {p['for_whom']} Signs: " + " ".join(f"({f['id']}) {f['text']}" for f in p["fit_signs"])
+                 + " Price: " + ", ".join(f"{x['purpose']} {x['amount']:g} {x['currency']}" for x in p["prices"]) + ".", p["ref"])
             for p in s.products]
 
 
@@ -124,6 +125,9 @@ def _prospect_card(s: Scope) -> list[Item]:
     row = s.db.execute("SELECT * FROM pipeline WHERE person = ?", (s.person,)).fetchone()
     if row:
         out.append(Item(f"{s.person}: stage {row['stage']}, product {row['product']}", f"pipeline:{s.person}"))
+    decided = research.decision(s.db, s.company)
+    if decided and decided["fit"] and (unknown := [f["text"] for p in s.products if p["id"] == decided["product"] for f in p["fit_signs"] if f["id"] in decided["signs_unknown"]]):
+        out.append(Item("Not known yet about them: " + " ".join(unknown), f"qualification:{s.company}"))
     rows = memory.current(s.db, "prospect", ("fact", "preference"), tuple(x for x in (s.person, s.company) if x))
     rows.sort(key=lambda r: r["subject"] != s.person)  # the person first, then the company
     return out + [Item(f"{r['subject']}: {r['content']} ({r['confidence'] or 'stated'}, {r['at'][:10]})", f"memory:{r['id']}") for r in rows]

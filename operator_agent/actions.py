@@ -7,17 +7,23 @@ import re
 import sqlite3
 from typing import Any
 
-from . import memory, people
+from . import memory, people, research
 from .clock import parse_time
 from .registry import store
 
 FIRST = ("record_optout", "record_decline", "record_slow_down")  # done before anything else in a step
-APPLIES = {*FIRST, "handoff_owner", "request_discount", "propose_rule", "contact_referred", "schedule_followup", "close_commitment", "write_plan"}
+APPLIES = {*FIRST, "handoff_owner", "request_discount", "propose_rule", "contact_referred", "schedule_followup", "close_commitment", "write_plan",
+           "qualify", "search_market"}
 ABOUT_A_PERSON = {*FIRST, "handoff_owner", "request_discount", "contact_referred", "schedule_followup", "close_commitment"}
 
 
 def _slug(text: str, most: int = 5) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", text.lower())[:most])
+
+
+def problem(db: sqlite3.Connection, tool: str, args: dict[str, Any], company: str | None) -> str | None:
+    """What our records say against an action, told to the agent while it can still correct it."""
+    return research.problem(db, args, company) if tool == "qualify" else None
 
 
 def apply(db: sqlite3.Connection, outbox: Any, tool: str, args: dict[str, Any], *, agent: str, person: str | None,
@@ -64,6 +70,10 @@ def apply(db: sqlite3.Connection, outbox: Any, tool: str, args: dict[str, Any], 
         done = db.execute("UPDATE memory SET status = ? WHERE id = ? AND kind = 'commitment' AND status = 'active' AND subject = ?",
                           (args["how"], args["id"], person))
         return None if done.rowcount else "no such open promise to this person"
+    elif tool == "qualify":
+        return research.qualify(db, args, company, source, at)
+    elif tool == "search_market":
+        return research.search(db, args["query"], at)
     elif tool == "write_plan":
         old = memory.current(db, "work", ("plan",), ("plan",))
         memory.add(db, scope="work", subject="plan", kind="plan", content=json.dumps(args), source=source, at=at, replaces=old[0]["id"] if old else None)

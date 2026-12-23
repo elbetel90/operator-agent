@@ -246,7 +246,7 @@ For each step:
 
 Every stage except `unfit` can also go to an end state: `declined`, `opted_out`, `handed_to_owner` (with a reason [Q14]) or `dormant`.
 
-- **Qualify before contact [B1].** Research checks the product's fit signs. `unfit` is recorded with its reason and never contacted.
+- **Qualify before contact [B1].** The heartbeat gives each listed company without a decision to research, at most 3 times. Research judges the product's fit signs; code checks the decision: every sign of a fit is met or unknown, at least one is met, the product is live, and one person of the company is named. A fit starts outreach to that person. `unfit` is recorded with its reason and never contacted.
 - **Follow-ups [B2].** The cadence comes from the rules, for example after 3, 7 and 14 days. After the last one the prospect becomes `dormant`. A dormant prospect who writes back is reopened at `in_conversation`, and the prospect card brings back their history and open commitments.
 - **Asking well [B3].** A skill holds the questions that bring out facts people share only when asked well: who decides, the budget, the backlog, the stack, timing. Each answer is a prospect fact with its message as the source.
 - **Booking [B4].** The conversation agent proposes a slot from the free owner slots on the calendar. `book_call` goes through the outbox, keyed by the prospect and the slot, so it is booked once. The calendar is checked again at send time, so a slot can't be double-booked.
