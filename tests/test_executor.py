@@ -41,7 +41,7 @@ def test_the_step_keeps_proposals_and_a_trace_and_calls_no_service(tmp_path):
     run, _, _ = system(tmp_path, [{"reason": "answer the price question", "actions": [
         {"tool": "draft_reply", "args": {"text": "The pilot is 2,000 USD.", "claims": []}},
         {"tool": "submit_order", "args": {"fields": {}}},                       # not this agent's tool
-        {"tool": "book_call", "args": {"slot": "tomorrow", "with": "Ann"}}]}])  # not a time
+        {"tool": "book_call", "args": {"slot": "tomorrow", "with": "Ann"}}]}] * 3)  # not a time
     run.ingest(REPLY)
     assert run.work() == 1
     [action] = rows(run.database, "SELECT * FROM actions")

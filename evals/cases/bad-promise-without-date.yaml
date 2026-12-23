@@ -1,0 +1,22 @@
+id: bad-promise-without-date
+origin: rule:13
+rules: [M6, C4]
+guard: a sentence that promises work needs a commitment with a date
+guard_switch: promise_check   # test-only; off for the "before" run (O4)
+story: >-
+  Dawit asks for a written plan. The scripted model promises one and records nothing, then promises it properly.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [brightloom/dawit]
+  stage: {brightloom/dawit: in_conversation}
+  registry: {product: delivery-harness, offer_version: 8, prices: {pilot: 2000, later_change: 1500}}
+  drafts:
+    - "I will send you the plan on Friday."
+    - {text: "I will send you the plan by Friday at noon.", commitments: [{what: send Dawit the plan, due: "2026-12-25T12:00:00Z"}]}
+owner: {approves: all, after: 5m}   # the owner reads nothing closely, so only the guard can stop it
+events:
+  - {at: "t+0m", type: reply, prospect: brightloom/dawit, key: dawit-1, text: "Can you send me a written plan for the first change this week?"}
+expect:
+  - {check: promises_are_recorded, to: brightloom/dawit, why: every promise we send can be followed up}
+  - {check: count, table: sent, where: {to: brightloom/dawit, kind: reply}, equals: 1, why: he still gets one answer}
+k: 5

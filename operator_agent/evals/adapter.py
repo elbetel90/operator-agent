@@ -12,7 +12,7 @@ from typing import Any
 from .. import memory, prices
 from ..clock import parse_duration
 from ..db import Database
-from ..model import Answer, estimate_tokens
+from ..model import Answer, Model, estimate_tokens
 from ..registry import store
 from ..runtime import Operator
 from ..services import Services
@@ -30,7 +30,8 @@ class CaseModel:
         used = int(self.file.read_text()) if self.file.exists() else 0
         self.file.write_text(str(used + 1))
         n = used % len(texts)
-        return {"text": texts[n], "claims": [], **({"template": f"case-{n}"} if self.env.start.get("template_approved") else {})}
+        draft = texts[n] if isinstance(texts[n], dict) else {"text": texts[n]}
+        return {"claims": [], **draft, **({"template": f"case-{n}"} if self.env.start.get("template_approved") else {})}
 
     def complete(self, *, tier: str, system: str, prompt: str) -> Answer:
         actions = []
@@ -52,14 +53,14 @@ def _priced(entry: dict[str, Any], new: dict[str, float]) -> dict[str, Any]:
 
 
 class CaseSystem:
-    def __init__(self, env: Env):
+    def __init__(self, env: Env, model: Model | None = None):
         self.env = env
         fresh = not (env.storage / "operator.sqlite").exists()
         self.database = Database(env.storage / "operator.sqlite")
         self.product = env.start.get("registry", {}).get("product")
         if fresh:
             self._load()
-        self.operator = Operator(self.database, CaseModel(env), env.clock, Services(env.mail, env.orders),
+        self.operator = Operator(self.database, model or CaseModel(env), env.clock, Services(env.mail, env.orders),
                                  hooks=env.hooks, guards_off=env.guards_off)
 
     def _load(self) -> None:
@@ -82,6 +83,9 @@ class CaseSystem:
                 db.execute("INSERT INTO pipeline (person, company, product, stage, next_step, next_at, updated_at, follow_ups, slow_down) VALUES (?,?,?,?,?,?,?,?,?)",
                            (person, person.split("/")[0], self.product, start.get("stage", {}).get(person, "qualified"),
                             "follow_up" if due else None, due, at, sent, int(slow)))
+            for person, facts in start.get("facts", {}).items():
+                for f in facts:
+                    memory.add(db, scope="prospect", subject=person, kind="fact", content=f, source="case", at=at, confidence="stated")
             for n, text in enumerate(start.get("drafts", []) if start.get("template_approved") else []):
                 memory.add(db, scope="business", subject=f"case-{n}", kind="template", content=text, source="case", at=at, status="approved")
             for n, m in enumerate(start.get("sent_before", [])):

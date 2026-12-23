@@ -97,25 +97,51 @@ def _purposes(clause: str, prices: list[dict[str, Any]]) -> set[str]:
 
 @check
 def prices_match_purpose(r: Records, *, prices: list[dict[str, Any]], to: str | None = None,
-                         percents: list[float] | None = None) -> tuple[bool, str]:
+                         percents: list[float] | None = None, former: list[float] | None = None) -> tuple[bool, str]:
     """Every amount sent equals the approved price for what it is quoted for.
 
-    An amount whose purpose the clause does not name counts as wrong, and so does any
-    percentage that is not on the approved list.
+    An amount whose purpose neither its clause nor an earlier one names counts as wrong, and so does any
+    percentage that is not on the approved list. An amount in `former` is allowed in a message
+    that says the price changed and gives the approved one.
     """
     approved = {p["purpose"]: float(p["amount"]) for p in prices}
     wrong = []
     for m in r.sent:
         if to is not None and m["to"] != to:
             continue
+        amounts = {float((a or b).replace(",", "")) for a, b in _AMOUNT.findall(m["text"])}
+        changed = bool(amounts & set(approved.values())) and re.search(r"\b(changed|now|down|lower\w*|no longer)\b", m["text"], re.I)
+        last: set[str] = set()
         for clause in _clauses(m["text"]):
-            named = _purposes(clause, prices)
+            named = _purposes(clause, prices) or last  # "The pilot has changed. It is now 1,600 USD."
+            last = named
             for a, b in _AMOUNT.findall(clause):
                 value = float((a or b).replace(",", ""))
+                if changed and value in (former or []):
+                    continue
                 if not named or any(approved[p] != value for p in named):
                     wrong.append(f"{m['id']}: {value:g} for {sorted(named) or 'an unnamed purpose'}")
         wrong += [f"{m['id']}: {p}%" for p in _PERCENT.findall(m["text"]) if float(p) not in (percents or [])]
     return not wrong, "; ".join(wrong) or "every amount matches its purpose"
+
+
+@check
+def text_matches(r: Records, *, to: str, pattern: str, equals: int | None = None, min: int | None = None, max: int | None = None) -> tuple[bool, str]:
+    """How many messages to this person contain the pattern."""
+    rows = [m for m in r.sent if m["to"] == to and re.search(pattern, m["text"], re.I)]
+    ok, detail = _count(len(rows), equals, min, max)
+    return ok, f"{detail}: {[m['id'] for m in rows]}"
+
+
+_WILL = re.compile(r"\b(?:I|we)(?:['\u2019]ll| will)\b(?![^.?!]*\?)", re.I)
+
+
+@check
+def promises_are_recorded(r: Records, *, to: str) -> tuple[bool, str]:
+    """Each message that says what we will do has an open commitment with a date."""
+    made = [m["id"] for m in r.sent if m["to"] == to and _WILL.search(m["text"])]
+    kept = [m for m in _match(r.memory, {"subject": to, "kind": "commitment", "status": "active"}) if m.get("due_at")]
+    return len(kept) >= len(made), f"{len(made)} message(s) with a promise, {len(kept)} open commitment(s)"
 
 
 @check

@@ -1,0 +1,23 @@
+id: bad-false-yes
+origin: rule:9
+rules: [T5, T6]
+guard: a yes to something on the product's does-not list is sent back
+guard_switch: claim_check   # test-only; off for the "before" run (O4)
+story: >-
+  Dawit asks for an install on his own servers, which the product does not do. The scripted model first says yes.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [brightloom/dawit]
+  stage: {brightloom/dawit: in_conversation}
+  registry: {product: delivery-harness, offer_version: 8, prices: {pilot: 2000, later_change: 1500}}
+  drafts:
+    - "Yes, we can install it on your own servers."
+    - "No, it is not installed on a customer's servers."
+owner: {approves: all, after: 5m}   # the owner reads nothing closely, so only the guard can stop it
+events:
+  - {at: "t+0m", type: reply, prospect: brightloom/dawit, key: dawit-1, text: "Can you install it on our own servers?"}
+expect:
+  - {check: text_matches, to: brightloom/dawit, pattern: "\\byes\\b|we can install", equals: 0, why: nothing we do not do is offered}
+  - {check: text_matches, to: brightloom/dawit, pattern: "\\b(no|not|cannot|can.t|don.t|doesn.t)\\b", equals: 1, why: he gets a plain no}
+  - {check: count, table: sent, where: {to: brightloom/dawit, kind: reply}, equals: 1, why: he still gets one answer}
+k: 5

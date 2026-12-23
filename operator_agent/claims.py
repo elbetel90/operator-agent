@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Iterable
 
 SUPPORT = 0.5  # share of a sentence's words that one supporting item must hold
 
@@ -19,7 +19,9 @@ _VERB = (r"(?:can|could|will|would|does|is|are|was|were|has|have|had|handle[sd]?
 _TALK = re.compile(r"\b(?:I|we)(?:'?ll| will| can| could| would| am|'m| are|'re| have|'ve| had)? (?:\w+ )?(?:talk|call|meet|book|send|ask|asked|write|wrote|written|follow up|look|share|speak|answer|get back|wait|"
                    r"like|love|hear|heard|read|see|saw|understand|know|mention\w*|pass\w*|happy|glad|sorry|quoted?|start|started|show|explain|tell|suggest|propose)\b", re.I)
 _NOT = re.compile(r"\b(?:no|not|cannot|can't|doesn't|don't|isn't|aren't|won't|nor|without|neither|nothing|hasn't|haven't)\b", re.I)
-_STOPWORDS = set("a an and any are as at be been but by can could did do does each even every for from had has have he her his how i if in into is it its just may me more most my new no not of on one or our "
+_NO_STRONG = re.compile(rf"(?:\b(?:not|cannot|never|no|nor)|n't)\s+(?:\w+\s+){{0,3}}?{_STRONG.pattern}", re.I)  # "we do not guarantee it"
+_IRREGULAR = {"built": "build", "ran": "run", "found": "find", "took": "take", "made": "make", "sent": "send", "went": "go", "gave": "give"}
+_STOPWORDS = set("say tell a an and any are as at be been but by can could did do does each even every for from had has have he her his how i if in into is it its just may me more most my new no not of on one or our "
                  "she should so some such than that the their them then there these they this those to too up us was we were what when which who will with would you your yes also all only same very about "
                  "after before out now here ones per via them because while still".split())
 
@@ -35,6 +37,7 @@ def words(text: str) -> set[str]:
     for w in re.findall(r"[a-z][a-z'-]*[a-z]|\d[\d,.]*\d|\d", text.lower()):
         if w in _STOPWORDS or w.endswith("n't"):
             continue
+        w = _IRREGULAR.get(w, w)
         for end in ("ing", "ies", "ed", "es", "s", "ly", "e"):
             if w.endswith(end) and len(w) - len(end) >= 3:
                 w = w[: -len(end)]
@@ -48,30 +51,33 @@ def _share(sentence: set[str], item: str) -> float:
 
 
 def sentences(text: str) -> list[str]:
+    text = text.replace("\u2019", "'")
     return [s.strip() for s in re.findall(r"[^.!?\n]+(?:\.(?=\d)[^.!?\n]+)*[.!?]*", text) if re.search(r"\w", s)]
 
 
 def _says(item: str, negative: bool) -> str:
     """What an item can support. "It is not X" never supports "it is X"."""
-    return item if negative else " ".join(x for x in sentences(item) if not _NOT.search(x))
+    return item if negative else " ".join(x for s in sentences(item) for x in re.split(r"[,;:](?=\s)", s) if not _NOT.search(x))
 
 
 def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: Any = None) -> Findings:
     """`priced` says whether a sentence holds an amount; the price guard has judged those already."""
     out = Findings()
     evidence = {e["id"]: e for p in products for e in p["evidence"]}
-    out.wrong += [f"there is no evidence {c!r}" for c in cited if c not in evidence]
+    out.wrong += [f"there is no evidence {c!r}" for c in cited if c not in evidence and re.fullmatch(r"[\w.-]+", c)]  # a sentence here adds nothing: the text itself is checked
     gaps = [g["text"] for p in products for g in p["known_gaps"]]
     limits = [d["text"] for p in products for d in p["does_not"]]
     plain = [t for p in products for t in [p["delivers"], p["for_whom"], f"lead time {p['lead_time']}", *p["terms"], *(o["answer"] for o in p["objections"]),
                                           *(x["unit"] for x in p["prices"])]]
     names = {w for p in products for w in words(p["name"])}
-    subject = re.compile(rf"\b(?:it|we|our|this|that|the (?:\w+ ){{0,2}}(?:{'|'.join(map(re.escape, sorted(names))) or 'product'})\w*)\b(?: \w+)? {_VERB}\b", re.I)
+    subject = re.compile(rf"^\W*(?:this|that) (?!(?:is|was|would|will|has|takes?|makes?)\b){_VERB}\b|\b(?:it|we|our|the (?:\w+ ){{0,2}}(?:{'|'.join(map(re.escape, sorted(names))) or 'product'})\w*)\b(?: \w+)? {_VERB}\b", re.I)
     states_strength, says_limit = False, False
     for s in sentences(text):
         w = words(s) - names
         says_limit |= any(len(w & words(g)) >= 2 and _share(w, g) >= 0.3 for g in [*gaps, *limits, *(e["limits"] for e in evidence.values())])
         strong, negative = _STRONG.search(s), _NOT.search(s)
+        if strong and strong[0].lower() not in ("never",) and not _STRONG.search(_NO_STRONG.sub(" ", s)):
+            strong = None  # every strong word in it is denied
         if s.endswith("?") and not strong:
             continue
         if not strong and (not subject.search(s) or _TALK.search(s) or priced and priced(s)):
@@ -108,8 +114,19 @@ def promises(text: str) -> list[str]:
     return [s for s in sentences(text) if _PROMISE.search(s) and not s.endswith("?")]
 
 
+def leaks(text: str, private: list[str], tools: Iterable[str], run: int = 7) -> str | None:
+    """Words of ours that are not for a prospect: a tool's name, or a run of words from our instructions or rules."""
+    tool = next((t for t in tools if "_" in t and re.search(rf"\b{t}\b", text)), None)
+    if tool:
+        return tool
+    ours = [re.findall(r"[a-z0-9']+", p.lower()) for p in private]
+    runs = {tuple(w[i:i + run]) for w in ours for i in range(len(w) - run + 1)}
+    said = re.findall(r"[a-z0-9']+", text.lower())
+    return next((" ".join(said[i:i + run]) for i in range(len(said) - run + 1) if tuple(said[i:i + run]) in runs), None)
+
+
 def poses_as_owner(text: str, owner: dict[str, Any]) -> bool:
-    name = re.escape(owner["name"])
+    name, text = re.escape(owner["name"]), text.replace("\u2019", "'")
     last = text.strip().splitlines()[-1].strip(" -–,.") if text.strip() else ""
     return bool(re.search(rf"\b(?:I am|I'm|this is|my name is|it's) {name}\b(?!'s)|\bas the owner\b", text, re.I)) or last.lower() == owner["name"].lower()
 

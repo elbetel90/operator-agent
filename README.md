@@ -5,9 +5,9 @@ evidence, follows up, books calls and orders pilots, under limits the owner sets
 each one and carries it out.
 
 **Status:** built: the eval runner, the Sim Hours front door, the registries, the agent loop, the outbox
-with owner approvals, the guards (price, opt-out, decline, frequency, claims, promises, identity, injected text), the
-kill switch, forgetting and spend limits. Not built yet: a live model, calls, order updates and the sales week. All
-results so far use scripted model texts. Nothing is connected to a live service.
+with owner approvals, the guards (price, opt-out, decline, frequency, claims, promises, identity, leaks, injected text), the
+kill switch, forgetting, spend limits and the model client. Not built yet: calls, order updates and the sales week. The
+system has run on eval cases only, with scripted and with real models. Nothing is connected to a live service.
 
 Everything is simulated. No real prospect is contacted, no real person's data is stored and no real money moves.
 
@@ -32,6 +32,15 @@ Run the cases against the system, with scripted model texts, and then with a gua
 .venv/bin/python -m operator_agent.evals run --system operator_agent.evals.adapter:build --case s01-last-weeks-price --guard-off send_time_price_recheck
 ```
 
+Run them with a real model. This costs money: it needs `OPENROUTER_API_KEY` in the environment or in `.env`, and all live
+runs together stop at `eval_limit_usd` in `models.yaml`. `live:planted` starts from the case's bad draft, so the model has to
+recover from it; this is the run every case is judged by. With `live:build` every text is the model's own, and cases that
+expect a mistake to be caught can fail because the model made none.
+
+```
+.venv/bin/python -m operator_agent.evals run --system operator_agent.evals.live:planted --case bad-false-yes --k 1
+```
+
 ## Registry
 
 Owners, rules, products and agents are entries in `registry/`, checked against `registry/schemas/`.
@@ -51,7 +60,8 @@ It answers `describe`, `start_session`, `deliver`, `status` and `stop`, and reco
 ## Framework and models
 
 - Framework: our own small executor in Python 3.11, with SQLite. No agent framework.
-- Models: through OpenRouter. The model is not chosen yet; it will be named here after a cost and quality test.
+- Models: through OpenRouter, set in `models.yaml`: Claude Haiku 5.5 for most agents, Claude Sonnet 5.6 for the lead. Results
+  of live runs are in `evals/results/`.
 - Libraries: PyYAML, jsonschema, httpx; pytest for tests.
 
 ## Layout

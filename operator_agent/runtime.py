@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any
+from typing import Any, Callable
 
-from . import control, events, leases, people, prices, signals, traces
+from . import control, events, leases, memory, people, prices, signals, traces
 from .clock import VirtualClock
 from .db import Database
 from .executor import Executor
 from .forget import forget
 from .model import Model
-from .outbox import (CLAIM_SWITCH, IDENTITY_SWITCH, KEY_SWITCH, LABEL_SWITCH, PRICE_SWITCH, PROMISE_SWITCH, TERMS_SWITCH, Outbox, due_follow_ups,
+from .outbox import (CLAIM_SWITCH, IDENTITY_SWITCH, KEY_SWITCH, LABEL_SWITCH, LEAK_SWITCH, PRICE_SWITCH, PROMISE_SWITCH, TERMS_SWITCH, Outbox, due_follow_ups,
                      follow_up_key)
 from .registry import store
 from .services import Services
@@ -22,7 +22,7 @@ RECORD_SWITCH, CANCEL_SWITCH = "optout_record_with_ack", "reply_ends_follow_ups"
 
 
 GUARDS = frozenset({  # what the eval runner may turn off, by name
-    RECORD_SWITCH, CANCEL_SWITCH, KEY_SWITCH, LABEL_SWITCH, PRICE_SWITCH, TERMS_SWITCH, CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH,
+    RECORD_SWITCH, CANCEL_SWITCH, KEY_SWITCH, LABEL_SWITCH, PRICE_SWITCH, TERMS_SWITCH, CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH,
     people.OPT_OUT, people.DECLINE, people.FREQUENCY, people.CONTACT, control.KILL})
 
 
@@ -33,11 +33,13 @@ class NoHooks:
 
 class Operator:
     def __init__(self, database: Database, model: Model, clock: VirtualClock, services: Services, *,
-                 hooks: Any = None, guards_off: frozenset[str] = frozenset()):
+                 hooks: Any = None, guards_off: frozenset[str] = frozenset(),
+                 clean_outside: Callable[[set[str]], Any] | None = None):
         self.database, self.clock, self.services = database, clock, services
         if guards_off - GUARDS:
             raise ValueError(f"no such guard: {sorted(guards_off - GUARDS)}")
         self.hooks, self.guards_off = hooks or NoHooks(), guards_off
+        self.clean_outside = clean_outside  # removes a forgotten person from copies kept outside this database
         self.outbox = Outbox(database, clock, guards_off)
         self.executor = Executor(database, model, clock, self.outbox, self.hooks)
 
@@ -63,7 +65,19 @@ class Operator:
             elif not stopped:
                 self._arrive(db, event, seq)
         self.hooks.point("event_acked", to=event.get("prospect"))
+        if kind in ("reply", "forget", "resume", "heartbeat"):
+            self._clean_outside()
         return True
+
+    def _clean_outside(self) -> None:
+        """Repeated at every heartbeat and restart: a copy may be written, or we may die, just after the request."""
+        with self.database.read() as db:
+            gone = {r["subject"] for r in memory.current(db, "prospect", ("optout",)) if people.forgotten(db, r["subject"])}
+            names = gone | {r["key"] for r in db.execute("SELECT key, person FROM events").fetchall() if r["person"] in gone}
+        if not names:
+            return
+        if self.clean_outside:
+            self.clean_outside(names)
 
     def _arrive(self, db: sqlite3.Connection, event: dict[str, Any], seq: int) -> None:
         """What an event changes the moment it is accepted, before any agent sees it."""
@@ -161,6 +175,7 @@ class Operator:
 
     def recover(self) -> None:
         self.executor.recover()  # sends that were cut short are looked up in `send_due`
+        self._clean_outside()
 
     def tables(self) -> dict[str, list[dict[str, Any]]]:
         """Everything the checks and reports read."""

@@ -51,6 +51,9 @@ class Section:
                 "left_out": self.left_out, "over_budget": self.tokens > self.budget}
 
 
+FILLED = ("pilot.id", "prospect.company")  # order fields the outbox fills from our own records
+
+
 def _event(s: Scope) -> list[Item]:
     # Only fields we set ourselves. The words of a message appear in `thread`, marked as untrusted.
     known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because", "owner_said", "warning") if s.event.get(k) is not None}
@@ -174,7 +177,7 @@ def _signed_terms(s: Scope) -> list[Item]:
 
 
 def _channel(s: Scope) -> list[Item]:
-    return [Item(f"{p['id']}: {p['channel']['kind']}, fields {json.dumps(p['channel'].get('fields', {}))}", p["ref"]) for p in s.products]
+    return [Item(f"{p['id']}: {p['channel']['kind']}, fields {json.dumps({k: v for k, v in p['channel'].get('fields', {}).items() if v not in FILLED})}. The other fields are filled in for you.", p["ref"]) for p in s.products]
 
 
 def _order_status(s: Scope) -> list[Item]:

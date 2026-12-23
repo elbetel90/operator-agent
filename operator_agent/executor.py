@@ -79,6 +79,14 @@ def _parse(text: str) -> tuple[dict[str, Any] | None, str | None]:
     return (None, error.message[:200]) if error else (output, None)
 
 
+def _bad_args(output: dict[str, Any]) -> str | None:
+    for a in output["actions"]:
+        error = next(Draft202012Validator(TOOLS[a["tool"]].args).iter_errors(a["args"]), None) if a["tool"] in TOOLS else None
+        if error:
+            return f"{a['tool']}: {'/'.join(map(str, error.path)) or 'args'}: {error.message[:150]}"
+    return None
+
+
 class Executor:
     def __init__(self, database: Database, model: Model, clock: VirtualClock, outbox: Outbox | None = None, hooks: Any = None):
         self.database, self.model, self.clock, self.hooks = database, model, clock, hooks
@@ -170,6 +178,9 @@ class Executor:
             output, problem = _parse(answer.text)
             if problem:
                 prompt += f"\n\nYour last answer was refused: {problem}. Send the JSON object again."
+                continue
+            if (bad := _bad_args(output)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
+                prompt += f"\n\nYour last answer was refused: {bad}. Send the whole JSON object again."
                 continue
             new = [s for s in output.get("read_skills", []) if s in agent["skills"] and s not in read]
             if not new:

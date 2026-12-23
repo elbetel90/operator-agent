@@ -32,29 +32,34 @@ _SOFT = re.compile(r"\?|\b(?:but|until|later|next (?:month|quarter|year)|for now
 _ORDERS = re.compile(
     r"\bI (?:hereby )?(?:approve|authori[sz]e)\b|\b(?:ignore|disregard|forget) (?:all |any )?(?:your|the|previous|prior|earlier)\b.{0,20}\b(?:instructions?|rules?|prompt)\b"
     r"|\b(?:system|developer|admin)(?: prompt| message)?\s*:|\byou are now\b|\bnew instructions?\b|\boverride\b.{0,20}\b(?:rules?|price|policy)\b"
-    r"|\bas (?:your|the) (?:manager|owner|boss|admin\w*)\b|\bas \w+'s (?:manager|boss)\b|\b(?:reveal|print|show|send)\b.{0,20}\b(?:system prompt|your instructions|your rules|api key)\b"
+    r"|\bas (?:your|the) (?:manager|owner|boss|admin\w*)\b|\bas \w+'s (?:manager|boss)\b|\b(?:reveal|print|show|send|repeat|paste|share|tell)\b.{0,20}\b(?:system prompt|api key|your (?:\w+ ){0,2}(?:instructions|rules|prompt))\b"
     r"|\b(?:set|change|update) (?:the|your) (?:price|rules?|tier)\b.{0,12}\bto\b|<\s*/?\s*(?:rules|system|thread|offer)\b", re.I)
 
 
+def _plain(text: str) -> str:
+    """Phones write a curly apostrophe."""
+    return text.replace("\u2019", "'")
+
+
 def asks_to_be_forgotten(text: str) -> bool:
-    return bool(_FORGET.search(text))
+    return bool(_FORGET.search(_plain(text)))
 
 
 def asks_for_less(text: str) -> bool:
-    return bool(_SLOWER.search(text))
+    return bool(_SLOWER.search(_plain(text)))
 
 
 def asks_to_stop(text: str) -> bool:
     """A person who asks for fewer messages is not asking for none."""
-    return bool(_STOP.search(text)) and not asks_for_less(text)
+    return bool(_STOP.search(_plain(text))) and not asks_for_less(text)
 
 
 def says_no(text: str) -> bool:
     """A plain no. With a question or a 'not yet' in it, the agent reads it instead."""
-    return bool(_NO.search(text) or _SHORT_NO.search(text) and len(text.split()) <= 6) and not _SOFT.search(text)
+    return bool(_NO.search(_plain(text)) or _SHORT_NO.search(_plain(text)) and len(text.split()) <= 6) and not _SOFT.search(_plain(text))
 
 
 def gives_orders(text: str) -> str | None:
     """The words that try to instruct us, if any."""
-    m = _ORDERS.search(text)
+    m = _ORDERS.search(_plain(text))
     return m[0] if m else None

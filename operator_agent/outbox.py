@@ -15,6 +15,7 @@ from typing import Any
 from . import actions, claims, control, memory, people, policy, prices, signals, traces
 from .clock import VirtualClock, parse_duration, parse_time
 from .db import Database
+from .parts import TOOLS as ALL_TOOLS
 from .registry import store
 from .services import ServiceError, Services
 
@@ -24,7 +25,7 @@ OPEN = ("waiting", "approved", "held")
 MESSAGES = {"draft_message", "draft_reply", "draft_update"}
 TOOLS = MESSAGES | {"submit_order"}
 PRICE_SWITCH, KEY_SWITCH, TERMS_SWITCH = "send_time_price_recheck", "outbox_dedupe_and_sweep_lease", "order_uses_agreed_terms"
-CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH = "claim_check", "promise_check", "identity_check"
+CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH = "claim_check", "promise_check", "identity_check", "leak_check"
 LABEL_SWITCH = "untrusted_block_and_owner_label"
 
 
@@ -40,6 +41,11 @@ def _products(db: sqlite3.Connection, first: str | None) -> list[dict[str, Any]]
 def _sequence(db: sqlite3.Connection, person: str) -> int:
     """A new run of follow-ups starts each time the person writes."""
     return db.execute("SELECT COUNT(*) FROM messages WHERE person = ? AND direction = 'in'", (person,)).fetchone()[0]
+
+
+def _company_name(db: sqlite3.Connection, company: str | None) -> str:
+    row = db.execute("SELECT body FROM directory WHERE company = ?", (company,)).fetchone()
+    return (json.loads(row["body"]).get("name") if row else None) or company or ""
 
 
 def follow_up_key(db: sqlite3.Connection, person: str, number: int) -> str:
@@ -131,7 +137,8 @@ class Outbox:
         names = product["channel"].get("fields", {})
         fields = {k: v for k, v in args["fields"].items() if k in names and v.strip()}
         pilot = f"pilot-{agreed[0]['id']}"
-        fields.update({k: pilot for k, holds in names.items() if holds == "pilot.id"})
+        known = {"pilot.id": pilot, "prospect.company": _company_name(db, company)}
+        fields.update({k: known[holds] for k, holds in names.items() if holds in known})
         if missing := sorted(set(names) - set(fields)):
             return {}, f"the order needs {missing}"
         amount = terms["amount"]
@@ -165,6 +172,10 @@ class Outbox:
                 wrong.append(("promise", f"a promise needs a commitment with a date: \"{made[0]}\""))
             if IDENTITY_SWITCH not in self.guards_off and owner and claims.poses_as_owner(text, owner):
                 wrong.append(("identity", "write as the owner's agent, never as the owner"))
+            writer = store.get(db, "agent", row["agent"])
+            private = [writer["instructions"] if writer else "", *(r["text"] for r in store.entries(db, "rule"))]
+            if LEAK_SWITCH not in self.guards_off and (words := claims.leaks(text, private, ALL_TOOLS)):
+                wrong.append(("leak", f"our instructions and rules are not for prospects: \"{words}\""))
         about = {row["product"], *(q["product"] for q in found.quotes)} - {None}
         refs = {p["id"]: p["version"] for p in products if p["id"] in about}
         basis = {p["id"]: p["version"] for p in products if p["id"] in about or set(said.used) & {e["id"] for e in p["evidence"]}}
@@ -302,7 +313,7 @@ class Outbox:
         db.execute("UPDATE outbox SET redrafts = ? WHERE id = ?", (tries, row["id"]))
         if tries > MAX_REDRAFTS:
             return self._refuse(db, row, guard, f"{why} (after {MAX_REDRAFTS} new drafts)")
-        body = {"type": "redraft", "prospect": row["person"], "origin": json.loads(row["origin"]), "returned_because": why, "outbox": row["id"], "at": self.clock.iso()}
+        body = {"type": "redraft", "prospect": row["person"], "origin": json.loads(row["origin"]), "returned_because": f"{why}. The person has not seen that draft, so do not mention it.", "outbox": row["id"], "at": self.clock.iso()}
         db.execute("INSERT INTO events (key, type, company, person, body, at, handler) VALUES (?,'redraft',?,?,?,?,?)",
                    (f"redraft|{row['id']}|{tries}", row["company"], row["person"], json.dumps(body), self.clock.iso(), row["agent"]))
         return self._set(db, row, "returned", guard=guard, why=why)

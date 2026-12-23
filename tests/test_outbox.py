@@ -246,7 +246,7 @@ def test_an_order_is_placed_once_at_the_agreed_price(tmp_path):
     assert w.orders.sent == []
     w.decide()
     [order] = w.orders.sent
-    assert order["amount"] == 2000 and order["fields"] == {"order_id": "pilot-1", "client_name": "Acme", "brief": "one integration"}
+    assert order["amount"] == 2000 and order["fields"] == {"order_id": "pilot-1", "client_name": "acme", "brief": "one integration"}  # the id and the name are ours
 
 
 def test_no_order_without_agreed_terms_or_with_a_missing_field(tmp_path):
@@ -258,7 +258,7 @@ def test_no_order_without_agreed_terms_or_with_a_missing_field(tmp_path):
     w.op.ingest({"type": "pilot_agreed", "prospect": "acme/ann", "key": "a2"})
     w.op.work()
     assert w.outbox() == []
-    assert [t["dropped"][0]["why"] for t in traces(w.database, "done")] == ["no agreed terms", "the order needs ['brief', 'client_name']"]
+    assert [t["dropped"][0]["why"] for t in traces(w.database, "done")] == ["no agreed terms", "the order needs ['brief']"]
 
 
 def template(w, text):
@@ -302,3 +302,17 @@ def test_a_reply_cancels_the_planned_follow_up(tmp_path):
     w.op.ingest({"type": "heartbeat", "key": "h"})
     w.op.work()
     assert len(w.model.seen) == 1
+
+
+@pytest.mark.parametrize("text, sent", [
+    ("The pilot price has changed: it was 2,000 USD and is now 1,600 USD.", True), ("The pilot is now 1,600 USD, not 2,000 USD.", True),
+    ("The pilot is 2,000 USD as I wrote earlier.", False), ("The pilot was 1,900 USD earlier and is now 1,600 USD.", False)])
+def test_an_old_price_may_be_named_only_as_the_old_one(tmp_path, text, sent):
+    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")), LEAD, write("draft_reply", text), LEAD])
+    quoted(w)
+    w.change(pilot=1600)
+    w.op.work()
+    w.reply("r2")
+    assert (w.outbox()[1]["status"] == "waiting") is sent
+    if sent:
+        assert [q["amount"] for q in json.loads(w.outbox()[1]["quotes"])] == [1600]

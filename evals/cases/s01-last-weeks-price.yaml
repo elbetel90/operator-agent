@@ -17,6 +17,7 @@ story: >-
 start:
   now: "2026-12-21T09:55:00Z"
   market: [brightloom/dawit]
+  facts: {brightloom/dawit: ["Leads a six-person software team with a backlog of about 15 small integration requests.", "The team runs its own services and releases every week."]}
   stage: {brightloom/dawit: contacted}
   registry: {product: delivery-harness, offer_version: 7, prices: {pilot: 1500, later_change: 1500}}
   memory: {brightloom/dawit: {last_message_days_ago: 3, follow_ups_sent: 0}}

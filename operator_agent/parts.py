@@ -30,7 +30,8 @@ class Tool:
 
 
 _COMMITMENTS = {"type": "array", "items": _args({"what": _TEXT, "due": _WHEN})}
-_DRAFT = _args({"text": _TEXT, "claims": _IDS}, {"template": _TEXT, "commitments": _COMMITMENTS})
+_EVIDENCE = {**_IDS, "description": "Only the ids of the evidence you used, as they stand in the offer, never sentences. Empty when you used none."}
+_DRAFT = _args({"text": _TEXT, "claims": _EVIDENCE}, {"template": _TEXT, "commitments": _COMMITMENTS})
 
 TOOLS: dict[str, Tool] = {
     "write_plan": Tool("Replace your plan.", _args({"goal": _TEXT, "items": {"type": "array", "maxItems": 12, "items": _args(

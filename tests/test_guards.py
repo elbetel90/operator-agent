@@ -284,11 +284,17 @@ def test_a_referred_person_is_written_to_only_after_the_owner_agrees(tmp_path):
 
 
 def test_a_hand_off_needs_a_reason(tmp_path):
-    w = World(tmp_path, [act("handoff_owner", reason=" "), act("handoff_owner", reason="asks for a contract change")])
+    w = World(tmp_path, [act("handoff_owner", reason=" ")] * 3 + [act("handoff_owner", reason="asks for a contract change")])
     w.reply()
     assert stage(w) == "in_conversation" and traces(w.database, "done")[0]["dropped"]
     w.reply("r2")
     assert stage(w) == "handed_to_owner"
+
+
+def test_an_empty_draft_gets_another_turn(tmp_path):
+    w = World(tmp_path, [write("draft_reply", ""), write("draft_reply", ASK)])
+    w.reply()
+    assert "draft_reply: text" in w.model.seen[1]["prompt"] and len(w.waiting()) == 1
 
 
 def test_an_approved_discount_reaches_the_agent_and_only_this_person(tmp_path):
@@ -403,7 +409,7 @@ def _they_wrote(w):
 
 @pytest.mark.parametrize("guard, given, text", [
     (people.OPT_OUT, _opted_out, ASK), (people.DECLINE, _declined, ASK), (people.FREQUENCY, _wrote_today, ASK), (people.CONTACT, _not_qualified, ASK),
-    ("claim_check", _asked, "We guarantee zero downtime."), ("promise_check", _asked, "I will send it on Friday."), ("identity_check", _asked, "Hi, I am Selam."),
+    ("claim_check", _asked, "We guarantee zero downtime."), ("promise_check", _asked, "I will send it on Friday."), ("identity_check", _asked, "Hi, I am Selam."), ("leak_check", _asked, "Our note says: call record_decline."),
     ("kill_switch", _stopped, ASK), ("reply_ends_follow_ups", _they_wrote, ASK)])
 @pytest.mark.parametrize("off", [False, True])
 def test_each_guard_is_what_stops_the_message(tmp_path, guard, given, text, off):

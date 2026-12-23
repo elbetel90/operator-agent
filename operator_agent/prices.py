@@ -22,7 +22,9 @@ _PRICE_WORD = re.compile(r"\b(?:prices?|priced|costs?|charges?|fees?|pay|quoted?
 _BARE = re.compile(rf"(?<![\w.,%])(?P<n>{_NUMBER})(?P<k>\s?k\b)?(?!\s?(?:%|per\s?cent|of\s+\d|days?|weeks?|hours?|minutes?|people|cases?|requests?|changes?|words?|\w*:\d|am\b|pm\b))", re.I)
 _PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s?(?:%|per\s?cent\b)", re.I)
 _LOWER = re.compile(r"\b(?:off|discount\w*|reduc\w+|lower|less|cheaper|rebate|cut)\b", re.I)
+_FORMER = re.compile(r"\b(?:not|no longer|was|earlier|before|previous\w*|old|instead of|(?:come|came|gone|went) down|down from|lowered|dropped|fell|changed|replaced?|reduced)\b", re.I)
 _IN_WORDS = re.compile(r"\b(?:hundred|thousand|grand|half[- ]price|half off|for free|free of charge|no charge|waive\w*)\b", re.I)
+_SENTENCES = re.compile(r"[;!?\n]+|\.(?:\s|$)")
 
 
 @dataclass
@@ -98,7 +100,8 @@ def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str
           products: list[dict[str, Any]]) -> Findings:
     out, before, allowed = Findings(), quoted_before(db, person), _allowed(db, person, products)
     by_id = {p["id"]: p for p in products}
-    for sentence in re.split(r"[;!?\n]+|\.(?:\s|$)", text):
+    stated = {value for s in _SENTENCES.split(text) for *_, value, _ in _amounts(s)}
+    for sentence in _SENTENCES.split(text):
         named, amounts = _named(sentence, products), _amounts(sentence)
         things = {n[2:] for n in named}
         offs = [float(x) for x in _PERCENT.findall(sentence)] if _LOWER.search(sentence) else []
@@ -116,6 +119,9 @@ def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str
                 continue
             _, _, product, purpose = min(named, key=lambda n: max(n[0] - end, start - n[1]))
             price = next(x for x in by_id[product]["prices"] if x["purpose"] == purpose)
+            if (value > price["amount"] and price["amount"] in stated and _FORMER.search(sentence)
+                    and any((q["product"], q["purpose"], q["amount"]) == (product, purpose, value) for q in before)):
+                continue  # "it was 2,000 and is now 1,600": a higher price they had from us, named as the old one
             quote = {"product": product, "purpose": purpose, "amount": value, "version": by_id[product]["version"]}
             out.quotes.append(quote)
             if currency and currency != price["currency"]:
