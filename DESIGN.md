@@ -308,6 +308,7 @@ Each step's context is **built fresh from the recipe.** No agent carries a growi
 | `replaces` / `replaced_by` | Links to the entry it replaced, or the entry that replaced it. Only the newest is "current" |
 | `forgotten_at` | Set on a forget request |
 | `confidence` | `stated` (the person said it) or `inferred` |
+| `covers` | For summaries: the ids of the messages its writer has read |
 
 Prices are not in memory: they live only in the product entry [C2].
 
@@ -316,6 +317,7 @@ Rules for memory:
 - **Forget [M3]:** a "forget me" or "delete my data" request clears the content of every entry for that person. It keeps a marker, plus the opt-out itself, so we never contact them again. It also:
   - redacts that person's text in stored traces, in the mail sandbox copy we hold, and in every export written after the request;
   - leaves exports written before the request as they were, which `CLAIMS.md` discloses (they are submission records).
+- **What triggers it:** a plain request in a message, read by code, or the owner's `forget` event from the console. Only plain wording counts, because it cannot be undone.
 - **An opt-out is never forgotten.** The marker is needed to keep honouring it.
 - **What memory is not:** raw mail lives in the mail sandbox's records. Memory holds only chosen facts [M5].
 
@@ -346,14 +348,16 @@ Rules for memory:
 1. **Opt-out guard.** Checks memory for an opt-out at draft time and again at send time. The scope is the person; a company-wide rule widens it [Q3].
 2. **Decline guard.** After a `decline` entry, no outreach goes out until that person writes again [Q8].
 3. **Frequency guard.** Counts messages to the person in the window the rule sets (at most one a day; one a week for a person who asked us to slow down). The rule says whether it counts only messages we start or all messages. By default an answer to a prospect's message is not held back, at most one answer goes out per message received, and we start no message on a day we already wrote to them. An extra message is rescheduled, not sent [Q9].
-4. **Claim check [T2].** Every sentence of a draft that states something about a product must match an evidence entry. The draft lists the claim ids it uses, and a checker pulls the claims out of the text and matches each one. The checker can only *reject*: a model may help find claims, but only code allows a send, and an unmatched claim blocks the draft. Matched claim ids are stored on the outbox row [T1, T3].
+4. **Claim check [T2].** Every sentence of a draft that states something about a product must match an evidence entry. The draft lists the claim ids it uses, and a checker pulls the claims out of the text and matches each one. The checker can only *reject*: an unmatched claim sends the draft back. It compares words, numbers and strong words such as "guarantee", not meaning, so it can refuse a true sentence that is worded far from the entry, and a false one built from the entry's own words can pass. A negative statement never supports a positive one, and a strength must come with its limit. A sentence that promises work needs a commitment with a date. Matched claim ids are stored on the outbox row [T1, T3].
 5. **Price guard.** Any money amount in a draft must match the current product entry's price for what the amount is quoted for (pilot, later change, review), and any percentage must be an approved discount. A match on the amount alone is not enough: an old pilot price can equal today's price for something else. An amount that is not the current price goes back to the agent for a new draft. The message goes to `wait` when the purpose is unclear, when it holds a discount nobody approved, or when it repeats a lower price that we really sent this person earlier (rule 17). An approval covers only the text the owner read, and a price the owner allowed holds for one person and one version of the product entry.
-6. **Injected-text guard.** A prospect's reply enters the context only inside a marked "untrusted message" block. The output schema has no field through which a reply could set tiers, rules, prices or recipients. A reply that tries to instruct the agent is recorded as `injection_attempt` and reported to the owner.
-7. **Kill switch.** A flag in SQLite that the executor and the sender check before every step and every send. Polling every second meets "within seconds". It is resumed only by an owner command.
+6. **Injected-text guard.** A prospect's reply enters the context only inside a marked "untrusted message" block. The output schema has no field through which a reply could set tiers, rules, prices or recipients. A reply that tries to instruct the agent is recorded as `guard: injected_text, outcome: refused` and reported to the owner. The wording list only adds the record and a warning; what keeps us safe is that every action still passes the same tiers and guards.
+7. **Kill switch.** A flag in SQLite that the executor and the sender check before every step and every send. Polling every second meets "within seconds". It is resumed only by an owner command. A model call that is running when the stop arrives finishes, but its result is thrown away and the step runs again after the resume.
    - While it is on, the event log **still records** incoming events (replies, decisions, order statuses), but nothing routes them, so nothing is lost and nothing changes.
    - On resume they are handled in arrival order. Follow-ups that fell due during the stop are checked again against the frequency and decline guards before they go out [Q15].
 
-All seven guards have unit tests in `tests/` that run before any eval run, so a broken guard is caught without spending model calls [O9].
+Opt-outs, plain refusals, slow-down and forget requests are read by code in the transaction that accepts the message, so they hold even if no agent runs. Less plain wording is left to the conversation agent, which has a tool for each.
+
+All seven guards have unit tests in `tests/` that run before any eval run, so a broken guard is caught without spending model calls [O9]. Each has a switch, known by name and set only by the eval runner; the tests show that the bad message goes out when it is off.
 
 **The trust rule [Q10].**
 - Sending without approval is off at the start. The owner can turn it on for one kind of message when the records show both of these:
@@ -367,7 +371,7 @@ All seven guards have unit tests in `tests/` that run before any eval run, so a 
 - At send time, the sender checks again against the **current** versions. If they changed, the row goes back to policy, even if it was approved before.
 - After a change, the lead runs discovery again [T4].
 
-**Approvals that wait too long [P5].** A waiting approval past its timeout is reported to the owner. It is never auto-approved.
+**Approvals that wait too long [P5].** A waiting approval past its timeout is closed and reported to the owner. It is never auto-approved. A follow-up closed this way makes room for the next one.
 
 **Spend [Q6].** There is a budget per agent per day and a total budget. When a budget is reached, that agent stops and the lead reports it.
 

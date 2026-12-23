@@ -14,18 +14,20 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from . import context, events, leases, memory, traces
+from . import actions, context, control, events, leases, memory, policy, traces
 from .clock import VirtualClock
 from .db import Database
 from .model import Model, ModelError, estimate_tokens
 from .outbox import TOOLS as TO_OUTBOX
 from .outbox import Outbox
 from .parts import TOOLS
+from .redact import redact, scrub
 from .registry import store
 
 MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=30)
 RETRY = timedelta(minutes=5)
+JOINED = object()  # the event was folded into the person's next message
 WRITABLE = {"prospect": ("fact", "preference", "summary"), "work": ("lesson",)}  # the rest has its own tool
 
 _OUTPUT = Draft202012Validator({
@@ -95,7 +97,7 @@ class Executor:
         """Run each waiting event at most once, in the order they arrived for each company."""
         with self.database.read() as db:
             waiting = [(r["seq"], r["company"]) for r in db.execute(
-                "SELECT seq, company FROM events WHERE status = 'new' AND (not_before IS NULL OR not_before <= ?) ORDER BY seq", (self.clock.iso(),))]
+                "SELECT seq, company FROM events WHERE status = 'new' AND arrived = 1 AND (not_before IS NULL OR not_before <= ?) ORDER BY seq", (self.clock.iso(),))]
         done, behind = 0, set()
         for seq, company in waiting:
             if company in behind and company is not None:
@@ -112,16 +114,25 @@ class Executor:
             row = db.execute("SELECT * FROM events WHERE seq = ? AND status = 'new'", (seq,)).fetchone()
             if row is None:
                 return None
+            if control.stopped(db, self.outbox.guards_off):
+                return None
+            if row["type"] == "reply" and db.execute(
+                    "SELECT 1 FROM events WHERE type = 'reply' AND person = ? AND seq > ? AND status = 'new' AND arrived = 1", (row["person"], seq)).fetchone():
+                db.execute("UPDATE events SET status = 'done', handler = 'code' WHERE seq = ?", (seq,))
+                traces.write(db, now, outcome="joined", event=seq, why="answered together with their next message")
+                return JOINED
             name = row["handler"] or events.route(db, row["type"])
             agent = store.get(db, "agent", name) if name else None
             if agent is None:
                 db.execute("UPDATE events SET status = 'failed' WHERE seq = ?", (seq,))
                 traces.write(db, now, outcome="no_handler", event=seq, type=row["type"])
                 return None
-            spent = context.spent_today(db, name, now)
-            if spent >= agent["budget"]["usd_per_day"]:
-                traces.write(db, now, outcome="budget_reached", event=seq, agent=name, spent_usd=spent)
-                return None
+            owners = store.entries(db, "owner")
+            for who, most in ((name, agent["budget"]["usd_per_day"]), (None, owners[0].get("usd_per_day") if owners else None)):
+                spent = context.spent_today(db, who, now)
+                if most is not None and spent >= most:
+                    traces.write(db, now, outcome="budget_reached", event=seq, agent=name, whose=who or "everyone", spent_usd=spent, tell=True)
+                    return None
             holder = f"{name}:{seq}"
             if row["company"] and not leases.acquire(db, row["company"], holder, now, LEASE):
                 traces.write(db, now, outcome="lease_held", event=seq, agent=name, subject=row["company"])
@@ -136,6 +147,8 @@ class Executor:
         claimed = self._claim(seq, now)
         if claimed is None:
             return False
+        if claimed is JOINED:
+            return True
         row, agent, holder, sections = claimed
         system, prompt = system_prompt(agent), context.as_prompt(sections)
         used = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "models": []}
@@ -190,27 +203,35 @@ class Executor:
                 db.execute("UPDATE events SET status = 'new' WHERE seq = ? AND status = 'running'", (row["seq"],))
                 traces.write(db, now, outcome="lease_lost", event=row["seq"], agent=agent["id"], cost_usd=used["cost_usd"], usage=used)
                 return False
+            if control.stopped(db, self.outbox.guards_off):  # stopped while the model was answering: keep nothing, do it again later
+                db.execute("UPDATE events SET status = 'new', attempts = attempts - 1 WHERE seq = ? AND status = 'running'", (row["seq"],))
+                if row["company"]:
+                    leases.release(db, row["company"], holder)
+                traces.write(db, now, outcome="stopped", event=row["seq"], agent=agent["id"], cost_usd=used["cost_usd"], usage=used)
+                return False
             trace = traces.write(
                 db, now, outcome="done", event=row["seq"], agent=agent["id"], cost_usd=used["cost_usd"],
                 trigger={"type": row["type"], "key": row["key"]}, agent_ref=agent["ref"], context=[s.trace() for s in sections],
                 skills_read=read, usage=used, reason=output["reason"])
             allowed = {t["name"]: t["tier"] for t in agent["tools"]}
             kept, dropped, drafted = [], [], []
-            for action in output["actions"]:
+            for action in sorted(output["actions"], key=lambda a: a["tool"] not in actions.FIRST):
                 problem, sent_to_outbox = self._apply(db, row, agent, allowed, trace, action, at)
                 drafted += [sent_to_outbox] if sent_to_outbox else []
-                (dropped if problem else kept).append({"tool": action["tool"], **({"why": problem} if problem else {})})
+                (dropped if problem else kept).append({"tool": action["tool"], "tier": action.get("tier"), **({"why": problem} if problem else {})})
             written = []
             for w in output.get("memory_writes", []):
                 try:
-                    written.append(self._remember(db, row, agent, trace, w, at))
+                    written.append(self._remember(db, row, agent, trace, w, at, sections))
                 except ValueError as e:
                     dropped.append({"memory": w["kind"], "why": str(e)})
             body = json.loads(db.execute("SELECT body FROM traces WHERE id = ?", (trace,)).fetchone()["body"])
             db.execute("UPDATE traces SET body = ? WHERE id = ?",
-                       (json.dumps({**body, "actions": kept, "dropped": dropped, "memory_writes": written}), trace))
+                       (json.dumps(redact({**body, "actions": kept, "dropped": dropped, "memory_writes": written})), trace))
             if row["type"] == "redraft" and not drafted:
                 self.outbox.not_rewritten(db, json.loads(row["body"])["outbox"], output["reason"])
+            if row["type"] == "follow_up_due" and not drafted and row["person"]:  # nothing new to say: plan the next one
+                self.outbox.skip_follow_up(db, row["person"], json.loads(row["body"]).get("number") or 1)
             db.execute("UPDATE events SET status = 'done' WHERE seq = ?", (row["seq"],))
             if row["company"]:
                 leases.release(db, row["company"], holder)
@@ -228,23 +249,35 @@ class Executor:
         error = next(Draft202012Validator(TOOLS[name].args).iter_errors(action["args"]), None)
         if error:
             return error.message[:200], None
-        id = None
+        id, problem, level = None, None, allowed[name]
         if name in TO_OUTBOX:
             id, problem = self.outbox.propose(db, event=json.loads(row["body"]) | {"key": row["key"]}, agent=agent["id"], tool=name, args=action["args"],
                                               company=row["company"], person=row["person"], trace=trace, floor=allowed[name])
             if problem:
                 return problem, None
-        if name == "write_plan":
-            old = memory.current(db, "work", ("plan",), ("plan",))
-            memory.add(db, scope="work", subject="plan", kind="plan", content=json.dumps(action["args"]), source=f"trace:{trace}",
-                       at=at, replaces=old[0]["id"] if old else None)
+            level = {"approved": "act", "waiting": "wait", "refused": "never"}.get(
+                db.execute("SELECT status FROM outbox WHERE id = ?", (id,)).fetchone()["status"], level)
+        else:
+            level = policy.tier(db, [name], allowed[name])
+            if level == "never":
+                return "a rule forbids it", None
+            if name in actions.APPLIES and level == "wait":
+                id, problem = self.outbox.propose_action(db, event=json.loads(row["body"]) | {"key": row["key"]}, agent=agent["id"], tool=name, args=action["args"],
+                                                         company=row["company"], person=row["person"], trace=trace, floor=level)
+            elif name in actions.APPLIES:
+                problem = actions.apply(db, self.outbox, name, action["args"], agent=agent["id"], person=row["person"], company=row["company"],
+                                        source=f"trace:{trace}", at=at)
+            if problem:
+                return problem, None
+        action["tier"] = level
+        status = "in_outbox" if id else "applied" if name in actions.APPLIES else "proposed"  # proposed: its handler is not built yet
         db.execute("INSERT INTO actions (trace, event, agent, company, person, tool, args, tier, status, at, outbox) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                   (trace, row["seq"], agent["id"], row["company"], row["person"], name, json.dumps(action["args"]), allowed[name],
-                    "applied" if TOOLS[name].internal else "in_outbox" if id else "proposed", at, id))
-        return None, id
+                   (trace, row["seq"], agent["id"], row["company"], row["person"], name, scrub(json.dumps(action["args"])), level, status, at, id))
+        return None, id if name in TO_OUTBOX else None
 
     @staticmethod
-    def _remember(db: sqlite3.Connection, row: sqlite3.Row, agent: dict[str, Any], trace: int, w: dict[str, Any], at: str) -> int:
+    def _remember(db: sqlite3.Connection, row: sqlite3.Row, agent: dict[str, Any], trace: int, w: dict[str, Any], at: str,
+                  sections: list[context.Section]) -> int:
         """An agent writes only in its own scopes, and only about the prospect this step is for."""
         scope = w["scope"]
         if scope not in agent["memory"]["writes"] or w["kind"] not in WRITABLE.get(scope, ()):
@@ -252,9 +285,12 @@ class Executor:
         subject = "lessons" if scope == "work" else row["company"] if w.get("about") == "company" else row["person"] or row["company"]
         if not subject:
             raise ValueError("this step is not about a prospect")
-        replaces = w.get("replaces") or None
+        replaces, covers = w.get("replaces") or None, None
         if w["kind"] == "summary":  # one current summary for each thread
             old = memory.current(db, scope, ("summary",), (subject,))
             replaces = old[0]["id"] if old else None
+            shown = [r.removeprefix("message:") for s in sections if s.source == "thread" for r in s.refs if r.startswith("message:")]
+            covers = [*(json.loads(old[0]["covers"] or "[]") if old else []), *reversed(shown)]  # what its writer has read, before and now
+            covers = list(dict.fromkeys(covers))
         return memory.add(db, scope=scope, subject=subject, kind=w["kind"], content=w["text"], source=f"trace:{trace}", at=at,
-                          confidence=w.get("confidence"), replaces=replaces)
+                          confidence=w.get("confidence"), replaces=replaces, covers=covers)

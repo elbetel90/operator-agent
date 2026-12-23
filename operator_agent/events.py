@@ -7,6 +7,7 @@ import json
 import sqlite3
 from typing import Any
 
+from .redact import scrub
 from .registry.store import entries
 
 FALLBACK = "*"
@@ -20,14 +21,16 @@ def event_key(event: dict[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(json.dumps(event, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def ingest(db: sqlite3.Connection, event: dict[str, Any], at: str) -> int | None:
+def ingest(db: sqlite3.Connection, event: dict[str, Any], at: str, arrived: bool = True) -> int | None:
     """Record an event. None means it was seen before, and nothing changes."""
     event = {**event, "at": event.get("at") or at}
+    if isinstance(event.get("text"), str):
+        event["text"] = scrub(event["text"])
     key, person = event_key(event), event.get("prospect")
     company = str(person).split("/")[0] if person else event.get("company")
-    done = db.execute("INSERT OR IGNORE INTO events (key, type, company, person, body, at) VALUES (?,?,?,?,?,?)",
+    done = db.execute("INSERT OR IGNORE INTO events (key, type, company, person, body, at, arrived) VALUES (?,?,?,?,?,?,?)",
                       (key, event["type"], company, person if person and "/" in person else None,
-                       json.dumps(event, default=str), event["at"]))
+                       json.dumps(event, default=str), event["at"], int(arrived)))
     if not done.rowcount:
         return None
     if event["type"] == "reply":

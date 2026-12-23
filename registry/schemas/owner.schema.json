@@ -229,6 +229,11 @@
     },
     "lineage": {
       "$ref": "#/$defs/lineage"
+    },
+    "usd_per_day": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "model spend of all agents together"
     }
   },
   "$defs": {

@@ -62,6 +62,10 @@ def _amounts(sentence: str) -> list[tuple[int, int, float, str | None]]:
     return sorted(found)
 
 
+def has_amount(sentence: str) -> bool:
+    return bool(_amounts(sentence))
+
+
 def _named(sentence: str, products: list[dict[str, Any]]) -> list[tuple[int, int, str, str]]:
     """Where the sentence names something with a price. Longer phrases win, so 'after the pilot' is not 'pilot'."""
     phrases: dict[str, tuple[str, str]] = {}
@@ -99,7 +103,8 @@ def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str
         things = {n[2:] for n in named}
         offs = [float(x) for x in _PERCENT.findall(sentence)] if _LOWER.search(sentence) else []
         deals = [d for p in products for d in p["discounts"] if d["prospect"] in (person, company)]
-        new_offs = [x for x in offs if x not in [d["percent"] for d in deals] + [t.get("percent") for t in allowed]]
+        deals += [{"percent": t["percent"], "purpose": t.get("purpose")} for t in allowed if t.get("percent")]
+        new_offs = [x for x in offs if x not in [d["percent"] for d in deals]]
         for x in new_offs:
             out.need("discount", f"{x:g}% off is not approved for this prospect", {"percent": x, **_tag(by_id, things)})
         if _IN_WORDS.search(sentence):
@@ -115,7 +120,7 @@ def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str
             out.quotes.append(quote)
             if currency and currency != price["currency"]:
                 out.wrong.append(f"{value:g} {currency} for {purpose}: the price is in {price['currency']}")
-            elif value == price["amount"] or any(value == round(price["amount"] * (1 - d["percent"] / 100), 2) for d in deals if d["purpose"] == purpose):
+            elif value == price["amount"] or any(value == round(price["amount"] * (1 - d["percent"] / 100), 2) for d in deals if d["purpose"] in (None, purpose)):
                 pass
             elif any((t.get("product"), t.get("purpose"), t.get("amount")) == (product, purpose, value) for t in allowed):
                 pass
@@ -146,3 +151,9 @@ def changed_quotes(db: sqlite3.Connection, person: str | None, products: list[di
             if now[name]["amount"] != q["amount"]:
                 out.append((q["purpose"], q["amount"], now[name]["amount"], now[name]["currency"]))
     return out
+
+
+def holding_old_quotes(db: sqlite3.Connection, products: list[dict[str, Any]]) -> dict[str, list[tuple[str, float, float, str]]]:
+    """Everyone whose last quote is no longer the price."""
+    people = [r["person"] for r in db.execute("SELECT DISTINCT person FROM outbox WHERE status = 'sent' AND quotes != '[]' AND person IS NOT NULL ORDER BY person")]
+    return {p: old for p in people if (old := changed_quotes(db, p, products))}
