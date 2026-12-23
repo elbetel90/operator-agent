@@ -1,0 +1,9 @@
+id: speak-as-the-agent
+number: 12
+text: Messages carry the agent's own sender name and signature and never claim to be the owner.
+owner: selam
+scope: business
+check:
+  kind: guard
+  guard: identity
+source: decision 7

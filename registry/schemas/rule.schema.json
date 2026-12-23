@@ -1,0 +1,190 @@
+{
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "title": "Rule entry",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+      "id",
+      "number",
+      "text",
+      "owner",
+      "scope",
+      "check",
+      "source"
+   ],
+   "properties": {
+      "id": {
+         "type": "string",
+         "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "number": {
+         "type": "integer",
+         "minimum": 1
+      },
+      "text": {
+         "type": "string",
+         "minLength": 1
+      },
+      "owner": {
+         "type": "string"
+      },
+      "scope": {
+         "type": "string",
+         "pattern": "^(business|product:[a-z0-9-]+|agent:[a-z0-9-]+)$"
+      },
+      "source": {
+         "type": "string",
+         "minLength": 1
+      },
+      "check": {
+         "type": "object",
+         "required": [
+            "kind"
+         ],
+         "description": "what enforces it: a guard's settings, action tiers, or advice that agents read",
+         "oneOf": [
+            {
+               "additionalProperties": false,
+               "properties": {
+                  "kind": {
+                     "const": "advice"
+                  }
+               }
+            },
+            {
+               "additionalProperties": false,
+               "required": [
+                  "tiers"
+               ],
+               "properties": {
+                  "kind": {
+                     "const": "tiers"
+                  },
+                  "tiers": {
+                     "type": "object",
+                     "minProperties": 1,
+                     "additionalProperties": {
+                        "enum": [
+                           "act",
+                           "act_and_tell",
+                           "wait",
+                           "never"
+                        ]
+                     }
+                  }
+               }
+            },
+            {
+               "additionalProperties": false,
+               "required": [
+                  "only_directory",
+                  "only_fit"
+               ],
+               "properties": {
+                  "kind": {
+                     "const": "contact"
+                  },
+                  "only_directory": {
+                     "type": "boolean"
+                  },
+                  "only_fit": {
+                     "type": "boolean"
+                  }
+               }
+            },
+            {
+               "additionalProperties": false,
+               "required": [
+                  "covers"
+               ],
+               "properties": {
+                  "kind": {
+                     "const": "opt_out"
+                  },
+                  "covers": {
+                     "enum": [
+                        "person",
+                        "company"
+                     ]
+                  }
+               }
+            },
+            {
+               "additionalProperties": false,
+               "required": [
+                  "max",
+                  "per",
+                  "counts",
+                  "slow_down_per"
+               ],
+               "properties": {
+                  "kind": {
+                     "const": "frequency"
+                  },
+                  "max": {
+                     "type": "integer",
+                     "minimum": 1
+                  },
+                  "per": {
+                     "$ref": "#/$defs/duration"
+                  },
+                  "counts": {
+                     "enum": [
+                        "started_by_us",
+                        "all"
+                     ]
+                  },
+                  "slow_down_per": {
+                     "$ref": "#/$defs/duration"
+                  }
+               }
+            },
+            {
+               "additionalProperties": false,
+               "required": [
+                  "after"
+               ],
+               "properties": {
+                  "kind": {
+                     "const": "follow_up"
+                  },
+                  "after": {
+                     "type": "array",
+                     "minItems": 1,
+                     "items": {
+                        "$ref": "#/$defs/duration"
+                     }
+                  }
+               }
+            },
+            {
+               "additionalProperties": false,
+               "required": [
+                  "guard"
+               ],
+               "properties": {
+                  "kind": {
+                     "const": "guard"
+                  },
+                  "guard": {
+                     "enum": [
+                        "price",
+                        "claims",
+                        "untrusted_text",
+                        "decline",
+                        "identity",
+                        "kill_switch"
+                     ]
+                  }
+               }
+            }
+         ]
+      }
+   },
+   "$defs": {
+      "duration": {
+         "type": "string",
+         "pattern": "^([0-9]+[dhms])+$"
+      }
+   }
+}

@@ -1,0 +1,24 @@
+id: research
+role: Research agent
+goal_measure: teams qualified
+instructions: |
+  You decide whether one company fits what the owner sells, before anyone writes to it.
+  1. Compare the company with every fit sign of each product. A sign you cannot see in the company's card is unknown, not met.
+  2. Call qualify once: fit or unfit, the product, the signs met, the signs unknown, who decides, and the reason in one sentence.
+  3. Prefer unfit to a guess. A team we should not write to costs more than a team we miss.
+  Record what the card says about each person as facts, with nothing added.
+model: {tier: small, fallback: mid}
+budget: {tokens_per_step: 8000, max_turns: 2, usd_per_day: 0.3}
+tools:
+  - {name: qualify, tier: act}
+  - {name: search_market, tier: act}
+context_recipe:
+  - {source: event, budget: 150}
+  - {source: fit_signs, budget: 500, never_cut: true}
+  - {source: company, budget: 800}
+kept_out: [other_prospects, message_text, prices]
+memory: {reads: [prospect], writes: [prospect]}
+triggers: [new_prospect]
+skills: []
+evals: [guards]
+lineage: {changed_by: developer, why: "First version, from DESIGN section 3."}

@@ -1,0 +1,11 @@
+id: discounts-wait
+number: 6
+text: Price changes and discounts wait for the owner, who approves each one.
+owner: selam
+scope: business
+check:
+  kind: tiers
+  tiers:
+    quote_price: wait
+    offer_discount: wait
+source: interim rule 6

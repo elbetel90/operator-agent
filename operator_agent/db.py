@@ -1,0 +1,77 @@
+"""One SQLite file holds everything that must survive a restart, so one transaction can cover a whole step."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS entries (
+  kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL,
+  effective_at TEXT NOT NULL, source TEXT NOT NULL, current INTEGER NOT NULL,
+  PRIMARY KEY (kind, id, version));
+CREATE UNIQUE INDEX IF NOT EXISTS one_current ON entries (kind, id) WHERE current = 1;
+CREATE TABLE IF NOT EXISTS rejected (
+  seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, id TEXT, body TEXT NOT NULL, errors TEXT NOT NULL,
+  at TEXT NOT NULL, source TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events (
+  seq INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, type TEXT NOT NULL, company TEXT, person TEXT,
+  body TEXT NOT NULL, at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', handler TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS leases (
+  subject TEXT PRIMARY KEY, holder TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS directory (
+  company TEXT PRIMARY KEY, body TEXT NOT NULL, source TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pipeline (
+  person TEXT PRIMARY KEY, company TEXT NOT NULL, product TEXT, stage TEXT NOT NULL,
+  next_step TEXT, next_at TEXT, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY, person TEXT NOT NULL, direction TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS memory (
+  id INTEGER PRIMARY KEY, scope TEXT NOT NULL, subject TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL,
+  status TEXT, source TEXT NOT NULL, at TEXT NOT NULL, due_at TEXT, confidence TEXT,
+  replaces INTEGER, replaced_by INTEGER, forgotten_at TEXT);
+CREATE TABLE IF NOT EXISTS actions (
+  id INTEGER PRIMARY KEY, trace INTEGER NOT NULL, event INTEGER NOT NULL, agent TEXT NOT NULL,
+  company TEXT, person TEXT, tool TEXT NOT NULL, args TEXT NOT NULL, tier TEXT NOT NULL,
+  status TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS traces (
+  id INTEGER PRIMARY KEY, event INTEGER, agent TEXT, outcome TEXT NOT NULL, at TEXT NOT NULL,
+  wall_at TEXT NOT NULL, cost_usd REAL NOT NULL DEFAULT 0, body TEXT NOT NULL);
+"""
+
+
+class Database:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+        self.path = path
+        with self.write() as db:
+            for statement in _SCHEMA.split(";\n"):
+                db.execute(statement)
+
+    @contextmanager
+    def _open(self, begin: str) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute(begin)
+            yield db
+            db.execute("COMMIT")
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+        finally:
+            db.close()
+
+    def write(self):
+        """Everything done inside is saved together, or not at all."""
+        return self._open("BEGIN IMMEDIATE")
+
+    def read(self):
+        """One consistent view of the data."""
+        return self._open("BEGIN")

@@ -1,0 +1,27 @@
+id: backlog-triage-review
+name: Backlog triage review
+status: live
+owner: selam
+delivers: A written sort of a team's backlog into the changes the delivery harness can take and the changes it cannot.
+for_whom: Software teams with a long backlog who do not know where to start.
+fit_signs:
+  - {id: long-backlog, text: "A backlog too long or too mixed to pick a first change from."}
+  - {id: can-share, text: "The team can share the list of backlog items."}
+  - {id: budget, text: "The team's budget covers the review price."}
+prices:
+  - {purpose: review, amount: 500, currency: USD, unit: one review, words: [review, triage]}
+terms: [One reviewer reads the list and returns the sorted backlog in 5 working days.]
+discounts: []
+evidence: []
+known_gaps:
+  - {id: gap-none-delivered, text: "No review has been delivered yet, so there is no result to show.", file: registry/products/backlog-triage-review.yaml, topics: [results, references]}
+does_not:
+  - {id: no-changes, text: "Make any of the changes itself."}
+  - {id: no-code-access, text: "Need or take access to the customer's code."}
+objections:
+  - {id: obj-proof, objection: "Can you show an example?", answer: "Not yet. No review has been delivered so far.", from_terms: true}
+channel: {kind: owner-task, fields: {title: product.name, for: prospect.company, details: pilot.scope}}
+capacity: {count: 2, per: week}
+lead_time: 5 working days
+agents: [research, outreach, conversation, pilot]
+lineage: {changed_by: owner, why: "First version, from decision 3 of 23 Dec 2026."}

@@ -260,9 +260,9 @@ Each step's context is **built fresh from the recipe.** No agent carries a growi
 | Agent | Enters (source → form, budget) | Kept out | Writes back |
 |---|---|---|---|
 | Lead | goal and measure (owner registry) → 2 lines · pipeline counts (pipeline) → table, 300 tok · due commitments (memory/work) → list, 500 tok · waiting approvals → list, 300 tok · lessons → list, 300 tok · cost so far → 1 line | Message text, personal facts | plan, forecasts, lessons |
-| Research | fit signs (product registry) → list, 400 tok · one company (market) → card, 800 tok | Other prospects' threads, prices | prospect and person facts |
-| Outreach | prospect card (memory/prospect) → 800 tok · offer (product registry, current version) → card, 600 tok · approved templates → 2 max, 600 tok · rules for this agent → list, 400 tok · edit lessons → 300 tok | Other prospects, the pipeline, raw past emails | drafts, follow-up date |
-| Conversation | prospect card → 800 tok · thread summary plus the last 2 messages, in the untrusted block → 1,200 tok · **open commitments to this prospect** (memory/work) → list, 400 tok · offer and evidence index → 800 tok · calendar slots → 200 tok · edit lessons → 300 tok | Other prospects, internal notes not about this prospect | facts, pending commitments, stage, new summary |
+| Research | fit signs (product registry) → list, 500 tok · one company (market) → card, 800 tok | Other prospects' threads, prices | prospect and person facts |
+| Outreach | prospect card (memory/prospect) → 800 tok · offer (product registry, current version) → card, 2,200 tok, never cut · approved templates → 2 max, 600 tok · rules for this agent → list, 900 tok, never cut · edit lessons → 300 tok | Other prospects, the pipeline, raw past emails | drafts, follow-up date |
+| Conversation | prospect card → 800 tok · thread summary plus the last 2 messages, in the untrusted block → 1,200 tok · **open commitments to this prospect** (memory/work) → list, 400 tok · offer with evidence and every known weakness → 2,200 tok, never cut · rules for this agent → 900 tok, never cut · calendar slots → 200 tok · edit lessons → 300 tok | Other prospects, internal notes not about this prospect | facts, pending commitments, stage, new summary |
 | Pilot | signed terms (memory/work) → card · delivery channel (product registry) → card · order status → 1 line | Sales history beyond the terms | order record, customer update |
 
 **Shared facts and their one source [C2]:**
@@ -429,7 +429,7 @@ A product entry's `evidence[]` lists claims like this:
   - it has been tested with one simulated client at a time;
   - its held-back checks were hand-written for one client only.
 
-  When a prospect asks what a product can do, the conversation recipe loads the matching gaps with the matching evidence, so an answer never states the strength without the limit.
+  The offer an agent reads always carries every known gap, not only those that seem to match the question, so an answer never has the strength without the limit. Each claim also carries its own limit.
 - `limits` and the product's "does not do" list feed a plain "no" when a prospect asks for something it can't do [T5].
 
 **Discovery of hidden rules [T4].** This doesn't wait for a gap to show; it runs as a fixed step.
@@ -540,7 +540,7 @@ The graded run lasts about 38 hours, from Friday 06:00 to Saturday 20:00 UTC.
 ```
 registry/
   schemas/   owner, product, agent, rule, evidence (JSON Schema)
-  owners/  products/  agents/   (seed entries)
+  owners/  rules/  products/  agents/   (seed entries)
   exports/   every version, derived from the database
 skills/      one folder per skill (SKILL.md and resources), including the discovery checklist
 operator_agent/  executor, router, context, policy, claim check, outbox, memory, events, importer, adapters, supervisor

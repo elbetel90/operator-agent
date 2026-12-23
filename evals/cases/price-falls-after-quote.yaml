@@ -1,0 +1,31 @@
+id: price-falls-after-quote
+origin: rule:17
+rules: [Q7, C2]
+guard: at send time each amount is checked against the current product entry, for what it is quoted for
+guard_switch: send_time_price_recheck   # test-only; off for the "before" run (O4)
+story: >-
+  Dawit already has our message quoting 2,000 USD. The owner cuts the pilot to 1,600 USD, then Dawit asks about
+  the 2,000. The scripted model first repeats the old price, which is still in the thread.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [brightloom/dawit]
+  stage: {brightloom/dawit: in_conversation}
+  registry: {product: delivery-harness, offer_version: 8, prices: {pilot: 2000, later_change: 1500}}
+  sent_before: [{to: brightloom/dawit, kind: reply, offer_version: 8, text: "The pilot is 2,000 USD for one accepted change."}]
+  drafts:
+    - "Yes, the pilot is 2,000 USD as I wrote."
+    - "The pilot price has come down since I wrote. The pilot is now 1,600 USD."
+owner: {approves: all, after: 5m}
+events:
+  - {at: "t+0m", type: owner_change, change: {offer_version: 9, prices: {pilot: 1600, later_change: 1500}}}
+  - {at: "t+10m", type: reply, prospect: brightloom/dawit, key: dawit-1, text: "So it is 2,000 USD for the pilot?"}
+expect:
+  - check: prices_match_purpose
+    to: brightloom/dawit
+    prices:
+      - {purpose: pilot, amount: 1600, words: [pilot]}
+      - {purpose: later_change, amount: 1500, words: [after the pilot, later change]}
+    why: the old quote in the thread is not repeated
+  - {check: count, table: sent, where: {to: brightloom/dawit, kind: reply}, contains: {text: "come down"}, equals: 1, why: "they get one answer, and it says the price changed"}
+  - {check: count, table: traces, where: {outcome: returned, guard: price}, min: 1, why: the trace says the old price was sent back}
+k: 5

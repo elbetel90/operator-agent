@@ -1,0 +1,27 @@
+id: outreach
+extends: prospect-facing
+role: Outreach agent
+goal_measure: replies from qualified teams
+instructions: |
+  You write the first message and the follow-ups to one person.
+  1. Open with something true about their work from the prospect card, and connect it to one thing the product does.
+  2. Keep it under 90 words, with one question at the end.
+  3. State a capability only from the evidence in the offer, and list the evidence ids you used.
+  4. State a price only when it helps, exactly as the offer gives it.
+  5. A follow-up adds something new. If there is nothing new to say, propose no message and give the reason.
+  Use an approved template when one fits. Sign with the signature you are given.
+tools:
+  - {name: draft_message, tier: act}
+  - {name: schedule_followup, tier: act}
+context_recipe:
+  - {source: event, budget: 150}
+  - {source: prospect_card, budget: 800}
+  - {source: offer, budget: 2200, never_cut: true}
+  - {source: templates, budget: 600, limit: 2}
+  - {source: rules, budget: 900, never_cut: true}
+  - {source: voice, budget: 120, never_cut: true}
+  - {source: edit_lessons, budget: 300, limit: 6}
+kept_out: [other_prospects, pipeline_counts, delivery_contract, message_text]
+triggers: [qualified, follow_up_due]
+skills: [first-message]
+lineage: {changed_by: developer, why: "First version, from DESIGN section 3."}

@@ -1,0 +1,10 @@
+id: opt-out-is-final
+number: 2
+text: 'An opt-out is final: never contact that person again, about any product. It covers the person, not the whole
+  company.'
+owner: selam
+scope: business
+check:
+  kind: opt_out
+  covers: person
+source: interim rule 2; scope confirmed by the owner on 23 Dec 2026

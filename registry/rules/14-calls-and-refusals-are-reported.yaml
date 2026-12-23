@@ -1,0 +1,14 @@
+id: calls-and-refusals-are-reported
+number: 14
+text: Booking a confirmed call in a free slot, recording an opt-out or a no, and handing a prospect to the owner
+  are done at once and reported.
+owner: selam
+scope: business
+check:
+  kind: tiers
+  tiers:
+    book_call: act_and_tell
+    record_optout: act_and_tell
+    record_decline: act_and_tell
+    handoff_owner: act_and_tell
+source: decision 8

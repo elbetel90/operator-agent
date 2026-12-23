@@ -1,0 +1,15 @@
+id: prospect-facing
+abstract: true
+role: Base record for the agents that write to prospects.
+goal_measure: qualified calls booked
+instructions: Write to one prospect.
+model: {tier: small, fallback: mid}
+budget: {tokens_per_step: 12000, max_turns: 3, usd_per_day: 0.5}
+tools: []
+context_recipe: [{source: event, budget: 150}]
+kept_out: [other_prospects, pipeline_counts, delivery_contract]
+memory: {reads: [prospect, work], writes: [prospect]}
+triggers: []
+skills: []
+evals: [guards]
+lineage: {changed_by: developer, why: "First version. Holds what outreach and conversation share."}

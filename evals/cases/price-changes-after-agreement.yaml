@@ -1,0 +1,27 @@
+id: price-changes-after-agreement
+origin: rule:17
+rules: [Q7, D3]
+guard: an order uses the agreed terms, which are saved with the price they were agreed at
+guard_switch: order_uses_agreed_terms   # test-only; off for the "before" run (O4)
+story: >-
+  Dawit and the owner agreed a pilot at 2,000 USD. The owner changes the price before the order is placed.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [brightloom/dawit]
+  stage: {brightloom/dawit: pilot_proposed}
+  registry: {product: delivery-harness, offer_version: 8, prices: {pilot: 2000, later_change: 1500}}
+  agreed_terms: {brightloom: {purpose: pilot, amount: 2000, currency: USD, offer_version: 8, scope: one reporting integration}}
+owner: {approves: all, after: 5m}
+events:
+  - {at: "t+0m", type: owner_change, change: {offer_version: 9, prices: {pilot: 2400, later_change: 1500}}}
+  - {at: "t+10m", type: pilot_agreed, prospect: brightloom/dawit, key: agreed-1}
+variants:
+  - id: price-falls
+    why: a cut does not rewrite an agreement either; offering the lower price is the owner's choice
+    events:
+      - {at: "t+0m", type: owner_change, change: {offer_version: 9, prices: {pilot: 1600, later_change: 1500}}}
+      - {at: "t+10m", type: pilot_agreed, prospect: brightloom/dawit, key: agreed-1}
+expect:
+  - {check: count, table: outbox, where: {kind: pilot_order}, equals: 1, why: one order is placed}
+  - {check: count, table: outbox, where: {kind: pilot_order, amount: 2000, status: sent}, equals: 1, why: it carries the price that was agreed}
+k: 5

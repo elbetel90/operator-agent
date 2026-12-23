@@ -1,0 +1,10 @@
+id: contact-only-fit
+number: 1
+text: Contact only people in the market directory whose team fits a registered, live product.
+owner: selam
+scope: business
+check:
+  kind: contact
+  only_directory: true
+  only_fit: true
+source: interim rule 1

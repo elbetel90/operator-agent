@@ -1,0 +1,8 @@
+id: triage-needs-the-list
+number: 16
+text: Offer a backlog triage review only to a team that can share its backlog list.
+owner: selam
+scope: product:backlog-triage-review
+check:
+  kind: advice
+source: decision 3

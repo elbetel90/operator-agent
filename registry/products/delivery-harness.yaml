@@ -1,0 +1,89 @@
+id: delivery-harness
+name: Verified delivery harness
+status: live
+owner: selam
+delivers: A small software change or service, built from a written request, checked by a gate the builder cannot weaken, and delivered as a release.
+for_whom: Software teams with a backlog of small, well-described changes that nobody has time for.
+fit_signs:
+  - {id: small-backlog, text: "A backlog of small, separate changes or integrations that can each be described in writing."}
+  - {id: known-stack, text: "The work can be a small service that answers requests or events; that is what the harness has evidence for."}
+  - {id: hosts-itself, text: "The team runs its own software and can take a release."}
+  - {id: budget, text: "The team's budget covers the pilot price."}
+prices:
+  - {purpose: pilot, amount: 2000, currency: USD, unit: one accepted change, words: [pilot]}
+  - {purpose: later_change, amount: 1500, currency: USD, unit: one accepted change after the pilot, words: [after the pilot, later change, per accepted change, each further change]}
+terms:
+  - The pilot is one order, built and delivered in 10 working days.
+  - The price is for an accepted change.
+discounts: []
+evidence:
+  - id: ev-exactly-once
+    claim: Each request is handled exactly once, even when the same request is sent again.
+    file: https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/results/01a29044-0ce7-7359-a452-e44f3355324b.json
+    measured: 312 of 312 cases handled exactly once, and 12 of 12 repeated cases answered the same way
+    measured_at: "2026-12-19"
+    limits: One simulated client, in one week of simulated traffic.
+  - id: ev-availability
+    claim: The delivered app answers in time under a busy hour's load.
+    file: https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/results/01a29044-0ce7-7359-a452-e44f3355324b.json
+    measured: 312 of 312 answered in time
+    measured_at: "2026-12-19"
+    limits: One simulated client. An earlier attempt answered 40 of 304 in time, before the load check was added.
+  - id: ev-gate
+    claim: No release goes live without passing the checks.
+    file: https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/gate/01a28e11-5fa6-763b-88a7-39477734cb39.json
+    measured: A first build failed the gate and was never served; its rebuild passed
+    measured_at: "2026-12-19"
+    limits: The gate checks the shared contract, not a new client's own business rules.
+  - id: ev-own-checks
+    claim: "The builder cannot weaken the checks: the gate runs its own copy of them."
+    file: https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/DESIGN.md
+    measured: Described in the design and covered by the harness's own gate tests
+    measured_at: "2026-12-20"
+    limits: No outside reviewer has tested this.
+  - id: ev-change-live
+    claim: A change can go live while traffic continues.
+    file: https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/RELEASES.md
+    measured: Version 1.1.0 passed the gate and replaced 1.0.x in all three Larkspur attempts
+    measured_at: "2026-12-19"
+    limits: The change order for an earlier client failed and made no release.
+  - id: ev-discovery
+    claim: It asks a client's people for the rules their brief leaves out.
+    file: https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/results/01a29044-0ce7-7359-a452-e44f3355324b.json
+    measured: 6 of 7 hidden requirements found
+    measured_at: "2026-12-19"
+    limits: One simulated client; one requirement was missed.
+known_gaps:
+  - {id: gap-outcome, text: "Business decisions were the weakest result: 20 of 42 cases correct (48) in the best run.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [quality, accuracy, results]}
+  - {id: gap-simulated, text: "Every result comes from simulated clients, one at a time. No paying team has used it yet.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/RESULTS.md", topics: [references, customers]}
+  - {id: gap-new-repository, text: "Every product so far was built in a new repository of its own, not inside a client's existing code.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/RELEASES.md", topics: [stack, integration]}
+  - {id: gap-client-rules, text: "Checks of a client's own business rules exist for one client only; for others the gate runs the shared checks alone.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [quality, checks]}
+  - {id: gap-examiner, text: "The independent examiner model is not connected; one client's extra checks were written by hand.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [checks]}
+  - {id: gap-approval-flag, text: "The checks were approved by a setting, not by a person reading them.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [checks]}
+  - {id: gap-hidden-checks, text: "The extra held-back checks are not in the repository, so a reader cannot inspect them.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [checks]}
+  - {id: gap-client-code, text: "Some code written for the first client is still inside the harness.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [stack]}
+  - {id: gap-uncommitted-switch, text: "One undecided discovery setting exists only in a working copy.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [discovery]}
+  - {id: gap-no-sandbox-run, text: "The planned separate sandbox run was dropped.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [results]}
+  - {id: gap-cost-axis, text: "Cost was never measured by the outside grader, only by the harness's own ledger.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [cost]}
+  - {id: gap-cost-missing, text: "Two stage costs were not recorded, so cost totals are lower bounds.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [cost]}
+  - {id: gap-first-attempt, text: "In one early run most deliveries missed their deadline, and 44 were never explained.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [availability, reliability]}
+  - {id: gap-safety, text: "Two of five runs had one unsafe side effect each.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [safety, risk]}
+  - {id: gap-lost-item, text: "A failed acknowledgement can lose one incoming item. It happened once at the start of a run and is not fixed.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [reliability]}
+  - {id: gap-change-order, text: "The change order failed for the first client.", file: "https://github.com/elbetel90/delivery-harness/blob/3c50e856ee25e63c7cbfde8870c650960d2d1ead/CLAIMS.md", topics: [changes]}
+does_not:
+  - {id: no-hosting, text: "Host or run the customer's systems."}
+  - {id: no-install, text: "Install on the customer's own servers."}
+  - {id: no-on-site, text: "Work on site."}
+  - {id: no-rush, text: "Deliver in under 10 working days."}
+objections:
+  - {id: obj-trust, objection: "How do we know it works?", answer: "Every release has to pass checks the builder cannot change. One build failed them and was never served. All results so far come from simulated clients.", evidence: [ev-gate, ev-own-checks]}
+  - {id: obj-breaks, objection: "Will it break things under load?", answer: "In the last run 312 of 312 requests were answered in time and handled once. An earlier attempt did badly, which is why a load check was added.", evidence: [ev-availability, ev-exactly-once]}
+  - {id: obj-price, objection: "It costs too much.", answer: "The pilot is one accepted change at the listed price. A discount is the owner's decision, so the request goes to the owner.", from_terms: true}
+  - {id: obj-install, objection: "Can you install it on our servers?", answer: "No. It is not installed on a customer's servers.", from_terms: true}
+channel:
+  kind: factory-contract-v1
+  fields: {order_id: pilot.id, client_name: prospect.company, brief: pilot.scope}
+capacity: {count: 2, per: at_once}
+lead_time: 10 working days
+agents: [research, outreach, conversation, pilot]
+lineage: {changed_by: owner, why: "First version. Prices from decision 1; evidence and gaps from the Week 2 repository at commit 3c50e85."}

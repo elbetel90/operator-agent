@@ -4,7 +4,8 @@ A team of agents that sells the products its owner registers: it finds teams tha
 evidence, follows up, books calls and orders pilots, under limits the owner sets. Agents propose actions; code checks
 each one and carries it out.
 
-**Status:** the eval runner and the Sim Hours front door are built. The agents, the registries and the sales week are not built yet.
+**Status:** built: the eval runner, the Sim Hours front door, the registries, and the loop that runs the agents up to
+their proposed actions. Not built yet: the guards, the outbox that carries actions out, a live model and the sales week.
 
 Everything is simulated. No real prospect is contacted, no real person's data is stored and no real money moves.
 
@@ -20,6 +21,15 @@ python3.11 -m venv .venv
 ```
 .venv/bin/python -m pytest                        # unit tests, no model calls
 .venv/bin/python -m operator_agent.evals validate # check every eval case against the schema
+```
+
+## Registry
+
+Owners, rules, products and agents are entries in `registry/`, checked against `registry/schemas/`.
+
+```
+.venv/bin/python -m operator_agent.registry check   # entries are valid, OFFER.md and RULES.md match them
+.venv/bin/python -m operator_agent.registry render  # write OFFER.md and RULES.md again after a change
 ```
 
 ## Connect to Sim Hours
@@ -38,7 +48,9 @@ It answers `describe`, `start_session`, `deliver`, `status` and `stop`, and reco
 ## Layout
 
 - `operator_agent/`: the code (`evals/` is the runner, `market/` the persona player, `front_door/` the Sim Hours connection)
-- `registry/`: schemas and entries for the owner, products and agents
+- `registry/`: schemas and entries for the owner, rules, products and agents
+- `skills/`: guides an agent reads when it needs one
+- `OFFER.md`, `RULES.md`: generated from the entries
 - `evals/`: the case schema, the cases and the results of each version
 - `market/`, `memory/`, `traces/`: the simulated market, memory at each week's end, and every step
 - `interim/`: the Sim Hours world and scenarios the first eval cases come from

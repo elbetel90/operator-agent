@@ -1,0 +1,9 @@
+id: claims-need-evidence
+number: 9
+text: Claims about a product come only from its evidence. A request it cannot meet gets a plain no.
+owner: selam
+scope: business
+check:
+  kind: guard
+  guard: claims
+source: interim rule 9

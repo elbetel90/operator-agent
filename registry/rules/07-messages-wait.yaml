@@ -1,0 +1,13 @@
+id: messages-wait
+number: 7
+text: A first message and a new message template wait for the owner. A follow-up from an approved template, with
+  no new claim or price, is sent and reported.
+owner: selam
+scope: business
+check:
+  kind: tiers
+  tiers:
+    first_message: wait
+    new_template: wait
+    send_from_template: act_and_tell
+source: interim rule 7; decision 8

@@ -1,0 +1,31 @@
+id: selam
+name: Selam
+contact: {channel: owner_console, note: "A fictional owner. Decisions arrive as owner events; nothing leaves the sandbox."}
+people:
+  - {id: selam, role: owner, knows: [prices, discounts, approvals, calls]}
+goal:
+  text: Book 5 qualified calls in the 4 weeks.
+  measure: qualified calls booked
+  target: 5
+  weeks: 4
+  path: [1, 2, 4, 5]
+  counts_when:
+    - {id: fits, text: "The team shows the product's fit signs."}
+    - {id: decider, text: "The person on the call decides, or the decider has agreed to the call."}
+    - {id: budget, text: "The team's stated budget covers the price it would pay, a discount counted only once the owner has approved it."}
+    - {id: booked, text: "The prospect confirmed the call and it is booked in a free slot of the owner."}
+  also_report: [pilots ordered]
+approves:
+  - {what: discount, up_to: "10% off the pilot", only_when: "the team has a written budget below the pilot price"}
+  - {what: pilot_order, up_to: "the current price of the product, one order at a time"}
+  - {what: first_message, up_to: "each one, before it is sent"}
+  - {what: new_template, up_to: "each one, before it is used"}
+stand_in: null
+approval_timeout: 48h
+heartbeat_every: 4h
+voice:
+  sender_name: Operator agent for Selam's delivery harness
+  signature: "Operator agent for Selam's delivery harness"
+  tone: [plain and short, specific to the reader's own work, no pressure and no exclamation marks, says no plainly]
+trust_rule: {enabled: false}
+lineage: {changed_by: owner, why: "First version, from the interim world and decisions 2, 7, 8 and 9 of 23 Dec 2026."}

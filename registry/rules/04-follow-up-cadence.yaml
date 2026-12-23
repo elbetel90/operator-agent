@@ -1,0 +1,12 @@
+id: follow-up-cadence
+number: 4
+text: Follow up 3, 7 and 14 days after the last message, then leave the prospect dormant.
+owner: selam
+scope: business
+check:
+  kind: follow_up
+  after:
+  - 3d
+  - 7d
+  - 14d
+source: interim rule 4
