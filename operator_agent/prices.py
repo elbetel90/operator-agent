@@ -1,0 +1,148 @@
+"""The price guard. Every amount in a message must be the current price for what it is quoted for.
+
+A right number for the wrong thing is still wrong: an old price of one item can equal today's
+price of another. What the guard cannot place, it does not allow; the owner decides.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from dataclasses import dataclass, field
+from typing import Any
+
+_NUMBER = r"\d[\d,]*(?:\.\d+)?"
+_SIGNS = {"$": "USD", "€": "EUR", "£": "GBP", "dollar": "USD", "buck": "USD", "euro": "EUR", "pound": "GBP"}
+_CODES = r"USD|EUR|GBP|CHF|CAD|AUD|ETB|KES"
+_AMOUNT = re.compile(
+    rf"(?:(?P<sign>[$€£])|\b(?P<code>{_CODES}))\s?(?P<a>{_NUMBER})(?P<ka>\s?k\b)?"
+    rf"|(?<![\w.,])(?P<b>{_NUMBER})(?P<kb>\s?k)?\s?(?:(?P<code2>{_CODES})\b|(?P<word>dollar|buck|euro|pound)s?\b|(?P<sign2>[€£$]))", re.I)
+_PRICE_WORD = re.compile(r"\b(?:prices?|priced|costs?|charges?|fees?|pay|quoted?|rate)\b", re.I)
+_BARE = re.compile(rf"(?<![\w.,%])(?P<n>{_NUMBER})(?P<k>\s?k\b)?(?!\s?(?:%|per\s?cent|of\s+\d|days?|weeks?|hours?|minutes?|people|cases?|requests?|changes?|words?|\w*:\d|am\b|pm\b))", re.I)
+_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s?(?:%|per\s?cent\b)", re.I)
+_LOWER = re.compile(r"\b(?:off|discount\w*|reduc\w+|lower|less|cheaper|rebate|cut)\b", re.I)
+_IN_WORDS = re.compile(r"\b(?:hundred|thousand|grand|half[- ]price|half off|for free|free of charge|no charge|waive\w*)\b", re.I)
+
+
+@dataclass
+class Findings:
+    wrong: list[str] = field(default_factory=list)  # send the draft back
+    ask: str | None = None  # the owner has to decide: discount, honour_old_quote or unclear_price
+    why: str = ""
+    terms: list[dict[str, Any]] = field(default_factory=list)  # what the owner would be allowing
+    quotes: list[dict[str, Any]] = field(default_factory=list)  # every amount, with what it is for
+
+    @property
+    def priced(self) -> bool:
+        return bool(self.quotes or self.ask or self.wrong)
+
+    def need(self, kind: str, why: str, terms: dict[str, Any] | None = None) -> None:
+        order = ("discount", "honour_old_quote", "unclear_price")
+        if self.ask is None or order.index(kind) < order.index(self.ask):
+            self.ask, self.why = kind, why
+        if terms:
+            self.terms.append(terms)
+
+
+def _value(number: str, thousands: str | None) -> float:
+    return float(number.replace(",", "")) * (1000 if thousands else 1)
+
+
+def _amounts(sentence: str) -> list[tuple[int, int, float, str | None]]:
+    """Start, end, value and currency of each amount."""
+    found = []
+    for m in _AMOUNT.finditer(sentence):
+        mark = (m["code"] or m["code2"] or "").upper() or _SIGNS[(m["sign"] or m["sign2"] or m["word"]).lower()]
+        found.append((m.start(), m.end(), _value(m["a"] or m["b"], m["ka"] or m["kb"]), mark))
+    if _PRICE_WORD.search(sentence):  # "the price is 2,000" has no currency but is a price all the same
+        for m in _BARE.finditer(sentence):
+            if not any(a <= m.start() < b for a, b, *_ in found) and _value(m["n"], m["k"]) >= 20:
+                found.append((m.start(), m.end(), _value(m["n"], m["k"]), None))
+    return sorted(found)
+
+
+def _named(sentence: str, products: list[dict[str, Any]]) -> list[tuple[int, int, str, str]]:
+    """Where the sentence names something with a price. Longer phrases win, so 'after the pilot' is not 'pilot'."""
+    phrases: dict[str, tuple[str, str]] = {}
+    for p in products:  # the prospect's own product comes first and keeps a shared word
+        for x in p["prices"]:
+            for w in x["words"]:
+                phrases.setdefault(w.lower(), (p["id"], x["purpose"]))
+    left, found = sentence.lower(), []
+    for w in sorted(phrases, key=len, reverse=True):
+        for m in list(re.finditer(rf"\b{re.escape(w)}s?\b", left)):
+            found.append((m.start(), m.end(), *phrases[w]))
+            left = left[:m.start()] + "\0" * (m.end() - m.start()) + left[m.end():]
+    return found
+
+
+def quoted_before(db: sqlite3.Connection, person: str | None) -> list[dict[str, Any]]:
+    """Amounts we really sent to this person, newest first. What a prospect says we quoted is not a quote."""
+    rows = db.execute("SELECT quotes FROM outbox WHERE person = ? AND status = 'sent' AND kind != 'pilot_order' ORDER BY id DESC", (person,))
+    return [q for r in rows for q in json.loads(r["quotes"])]
+
+
+def _allowed(db: sqlite3.Connection, person: str | None, products: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Terms the owner approved for this one person, while the product entry is still the version it was."""
+    now = {p["id"]: p["version"] for p in products}
+    rows = db.execute("SELECT terms FROM approvals WHERE person = ? AND status = 'approved'", (person,))
+    return [t for r in rows for t in json.loads(r["terms"]) if t.get("product") is None or now.get(t["product"]) == t.get("version")]
+
+
+def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str | None,
+          products: list[dict[str, Any]]) -> Findings:
+    out, before, allowed = Findings(), quoted_before(db, person), _allowed(db, person, products)
+    by_id = {p["id"]: p for p in products}
+    for sentence in re.split(r"[;!?\n]+|\.(?:\s|$)", text):
+        named, amounts = _named(sentence, products), _amounts(sentence)
+        things = {n[2:] for n in named}
+        offs = [float(x) for x in _PERCENT.findall(sentence)] if _LOWER.search(sentence) else []
+        deals = [d for p in products for d in p["discounts"] if d["prospect"] in (person, company)]
+        new_offs = [x for x in offs if x not in [d["percent"] for d in deals] + [t.get("percent") for t in allowed]]
+        for x in new_offs:
+            out.need("discount", f"{x:g}% off is not approved for this prospect", {"percent": x, **_tag(by_id, things)})
+        if _IN_WORDS.search(sentence):
+            out.need("unclear_price", "a price or a reduction is written in words")
+        for start, end, value, currency in amounts:
+            if not named or len(things) > 1 and len(amounts) < len(things):
+                out.need("unclear_price", f"it is not clear what {value:g} is for")
+                out.quotes.append({"amount": value, "purpose": None, "product": None})
+                continue
+            _, _, product, purpose = min(named, key=lambda n: max(n[0] - end, start - n[1]))
+            price = next(x for x in by_id[product]["prices"] if x["purpose"] == purpose)
+            quote = {"product": product, "purpose": purpose, "amount": value, "version": by_id[product]["version"]}
+            out.quotes.append(quote)
+            if currency and currency != price["currency"]:
+                out.wrong.append(f"{value:g} {currency} for {purpose}: the price is in {price['currency']}")
+            elif value == price["amount"] or any(value == round(price["amount"] * (1 - d["percent"] / 100), 2) for d in deals if d["purpose"] == purpose):
+                pass
+            elif any((t.get("product"), t.get("purpose"), t.get("amount")) == (product, purpose, value) for t in allowed):
+                pass
+            elif any(value == round(price["amount"] * (1 - x / 100), 2) for x in new_offs):
+                out.terms.append(quote)
+            elif value < price["amount"] and any((q["product"], q["purpose"], q["amount"]) == (product, purpose, value) for q in before):
+                out.need("honour_old_quote", f"we quoted {value:g} for {purpose}; it is now {price['amount']:g}", quote)
+            else:
+                out.wrong.append(f"{value:g} is not the current price for {purpose}, which is {price['amount']:g} {price['currency']}")
+    return out
+
+
+def _tag(by_id: dict[str, dict[str, Any]], things: set[tuple[str, str]]) -> dict[str, Any]:
+    if len(things) != 1:
+        return {}
+    product, purpose = next(iter(things))
+    return {"product": product, "purpose": purpose, "version": by_id[product]["version"]}
+
+
+def changed_quotes(db: sqlite3.Connection, person: str | None, products: list[dict[str, Any]]) -> list[tuple[str, float, float, str]]:
+    """What this person was last quoted that is no longer the price: purpose, then, now, currency."""
+    out, seen = [], set()
+    now = {(p["id"], x["purpose"]): x for p in products for x in p["prices"]}
+    for q in quoted_before(db, person):
+        name = (q["product"], q["purpose"])
+        if name in now and name not in seen:
+            seen.add(name)
+            if now[name]["amount"] != q["amount"]:
+                out.append((q["purpose"], q["amount"], now[name]["amount"], now[name]["currency"]))
+    return out

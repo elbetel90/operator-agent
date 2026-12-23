@@ -1,0 +1,119 @@
+"""The real system set up from a case's starting state, with the case's scripted texts as the model.
+
+python -m operator_agent.evals run --system operator_agent.evals.adapter:build
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from .. import memory, prices
+from ..clock import parse_duration
+from ..db import Database
+from ..model import Answer, estimate_tokens
+from ..registry import store
+from ..runtime import Operator
+from ..services import Services
+from .system import Env, Records
+
+
+class CaseModel:
+    """Writes the case's drafts in order. The count is kept on disk, so a restart does not start over."""
+
+    def __init__(self, env: Env):
+        self.env, self.file = env, env.storage / "drafts-used"
+
+    def _draft(self) -> dict[str, Any]:
+        texts = self.env.start["drafts"]
+        used = int(self.file.read_text()) if self.file.exists() else 0
+        self.file.write_text(str(used + 1))
+        n = used % len(texts)
+        return {"text": texts[n], "claims": [], **({"template": f"case-{n}"} if self.env.start.get("template_approved") else {})}
+
+    def complete(self, *, tier: str, system: str, prompt: str) -> Answer:
+        actions = []
+        for tool in ("draft_message", "draft_reply"):
+            if f"- {tool}:" in system and self.env.start.get("drafts"):
+                actions.append({"tool": tool, "args": self._draft()})
+        if "- submit_order:" in system:
+            fields = re.search(r"fields (\{.*?\})", prompt)
+            actions.append({"tool": "submit_order", "args": {"fields": {k: "as agreed" for k in json.loads(fields[1])} if fields else {}}})
+        text = json.dumps({"reason": "scripted", "actions": actions})
+        answer = Answer(text, "scripted", estimate_tokens(system + prompt), estimate_tokens(text), 0.0)
+        self.env.meter.record(answer.model, answer.tokens_in, answer.tokens_out, answer.cost_usd)
+        return answer
+
+
+def _priced(entry: dict[str, Any], new: dict[str, float]) -> dict[str, Any]:
+    kept = {k: v for k, v in entry.items() if k not in ("version", "ref", "effective_at", "source_ref")}
+    return {**kept, "prices": [{**p, "amount": new.get(p["purpose"], p["amount"])} for p in entry["prices"]]}
+
+
+class CaseSystem:
+    def __init__(self, env: Env):
+        self.env = env
+        fresh = not (env.storage / "operator.sqlite").exists()
+        self.database = Database(env.storage / "operator.sqlite")
+        self.product = env.start.get("registry", {}).get("product")
+        if fresh:
+            self._load()
+        self.operator = Operator(self.database, CaseModel(env), env.clock, Services(env.mail, env.orders),
+                                 hooks=env.hooks, guards_off=env.guards_off)
+
+    def _load(self) -> None:
+        start, clock, at = self.env.start, self.env.clock, self.env.clock.iso()
+        with self.database.write() as db:
+            assert all(p.ok for p in store.import_folder(db, store.SEEDS, at=at))
+            if self.product:  # the case names its own offer version, so the entry starts at that number
+                entry = _priced(store.get(db, "product", self.product), start["registry"].get("prices", {}))
+                assert store.put(db, "product", entry, at=at, source="case").ok
+                db.execute("DELETE FROM entries WHERE kind = 'product' AND id = ? AND current = 0", (self.product,))
+                db.execute("UPDATE entries SET version = ? WHERE kind = 'product' AND id = ?", (start["registry"]["offer_version"], self.product))
+            rules = {r["check"]["kind"]: r["check"] for r in store.entries(db, "rule")}
+            for person in start.get("market", []):
+                known = start.get("memory", {}).get(person, {})
+                sent, slow, due = known.get("follow_ups_sent", 0), known.get("cadence") == "weekly", None
+                if "last_message_days_ago" in known:
+                    gap = parse_duration(rules["follow_up"]["after"][sent])
+                    gap = max(gap, parse_duration(rules["frequency"]["slow_down_per"])) if slow else gap
+                    due = (clock.now() + gap - parse_duration(f"{known['last_message_days_ago']}d")).isoformat()
+                db.execute("INSERT INTO pipeline (person, company, product, stage, next_step, next_at, updated_at, follow_ups, slow_down) VALUES (?,?,?,?,?,?,?,?,?)",
+                           (person, person.split("/")[0], self.product, start.get("stage", {}).get(person, "qualified"),
+                            "follow_up" if due else None, due, at, sent, int(slow)))
+            for n, text in enumerate(start.get("drafts", []) if start.get("template_approved") else []):
+                memory.add(db, scope="business", subject=f"case-{n}", kind="template", content=text, source="case", at=at, status="approved")
+            for n, m in enumerate(start.get("sent_before", [])):
+                found = prices.check(db, m["text"], person=m["to"], company=m["to"].split("/")[0], products=store.live_products(db, "conversation"))
+                db.execute("INSERT INTO outbox (key, kind, company, person, product, agent, origin, trace, floor, text, body, quotes, offer_version, status, at, sent_at) "
+                           "VALUES (?,?,?,?,?,'case','{}',0,'act',?,'{}',?,?,'sent',?,?)",
+                           (f"before|{n}", m["kind"], m["to"].split("/")[0], m["to"], self.product, m["text"], json.dumps(found.quotes), m["offer_version"], at, at))
+                db.execute("INSERT INTO messages VALUES (?,?,'out',?,?)", (f"before-{n}", m["to"], m["text"], at))
+            for company, terms in start.get("agreed_terms", {}).items():
+                memory.add(db, scope="work", subject=company, kind="signed_terms", content=json.dumps({"product": self.product, **terms}),
+                           source="case", at=at, status="active")
+
+    def ingest(self, event: dict[str, Any]) -> None:
+        if event["type"] == "owner_change":
+            with self.database.read() as db:
+                entry = _priced(store.get(db, "product", self.product), event["change"]["prices"])
+            event = {**event, "change": {"kind": "product", "entry": entry}}
+        self.operator.ingest(event)
+
+    def work(self) -> None:
+        self.operator.work()
+
+    def recover(self) -> None:
+        self.operator.recover()
+
+    def records(self) -> Records:
+        t = self.operator.tables()
+        return Records(
+            outbox=[{**r, "to": r["person"] or r["company"], "source": r["approved_by"]} for r in t["outbox"] if not r["key"].startswith("before|")],
+            approvals=[{**r, "prospect": r["person"] or r["company"], "outbox_id": r["outbox"]} for r in t["approvals"]],
+            pipeline=[{**r, "prospect": r["person"]} for r in t["pipeline"]], memory=t["memory"], traces=t["traces"])
+
+
+def build(env: Env) -> CaseSystem:
+    return CaseSystem(env)

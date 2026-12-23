@@ -61,6 +61,10 @@ class MailSandbox:
         return next((m for m in self.sent if m["key"] == key), None)
 
 
+class OrderSandbox(MailSandbox):
+    """Keeps every order it is given, repeats included, the same way."""
+
+
 class Hooks(Protocol):
     def point(self, name: str, **context: Any) -> None:
         """Called by the system at a named point; the runner may add an event or kill it here."""
@@ -76,6 +80,7 @@ class Env:
     start: dict[str, Any]
     seed: int
     guards_off: frozenset[str]
+    orders: OrderSandbox | None = None
 
 
 @dataclass

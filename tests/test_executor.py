@@ -45,7 +45,7 @@ def test_the_step_keeps_proposals_and_a_trace_and_calls_no_service(tmp_path):
     run.ingest(REPLY)
     assert run.work() == 1
     [action] = rows(run.database, "SELECT * FROM actions")
-    assert (action["tool"], action["status"], action["person"]) == ("draft_reply", "proposed", "acme/ann")
+    assert (action["tool"], action["status"], action["person"]) == ("draft_reply", "in_outbox", "acme/ann")
     [trace] = traces(run.database, "done")
     assert [d["tool"] for d in trace["dropped"]] == ["submit_order", "book_call"]
     assert trace["reason"] and trace["trigger"] == {"type": "reply", "key": "r1"}
@@ -57,7 +57,7 @@ def test_each_context_holds_only_its_recipe_within_budget(tmp_path):
     run, model, _ = system(tmp_path, [nothing() for _ in range(5)])
     with run.database.write() as db:
         for person in ("acme/ann", "zenith/ann"):
-            db.execute("INSERT INTO pipeline VALUES (?,?,'delivery-harness','in_conversation',NULL,NULL,?)", (person, person.split("/")[0], NOW))
+            db.execute("INSERT INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,'delivery-harness','in_conversation',?)", (person, person.split("/")[0], NOW))
             memory.add(db, scope="prospect", subject=person, kind="fact", content=f"SECRET-OF-{person}", source="test", at=NOW)
             for n in range(5):
                 db.execute("INSERT INTO messages VALUES (?,?,'in',?,?)", (f"{person}-{n}", person, f"old message {n} of {person}", NOW))
@@ -152,9 +152,12 @@ def test_a_step_that_lost_its_lease_saves_nothing(tmp_path):
 
 
 def test_a_model_failure_is_tried_again_and_then_reported(tmp_path):
-    run, _, _ = system(tmp_path, [ModelError(), "not json", "still not", "{}", ModelError()])
+    run, model, clock = system(tmp_path, [ModelError(), "not json", "still not", "{}", ModelError()])
     run.ingest(REPLY)
-    assert [run.work() for _ in range(4)] == [0, 0, 0, 0]
+    assert run.work() == run.work() == 0 and len(model.seen) == 1  # not again at once
+    for hour in (1, 2, 3):
+        clock.advance_to(clock.at(f"t+{hour}h"))
+        assert run.work() == 0
     assert rows(run.database, "SELECT status, attempts FROM events") == [{"status": "failed", "attempts": 3}]
     assert len(traces(run.database, "will_retry")) == 2 and len(traces(run.database, "failed")) == 1
     assert rows(run.database, "SELECT * FROM leases") == []
