@@ -21,3 +21,6 @@ HANDOFF.md
 
 # Packaging
 *.egg-info/
+
+# Front door state and captured payloads
+.local/
