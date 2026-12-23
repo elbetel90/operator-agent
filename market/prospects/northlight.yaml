@@ -1,0 +1,46 @@
+id: northlight
+name: Northlight Schools
+card:
+  size: 48 people
+  makes: Timetables for schools
+  backlog: Six small requests from schools
+  runs: Runs its own service
+  budget: 5,000 USD
+budget: 5000
+allows:
+  fits:
+    - delivery-harness
+  best: none
+  why: Needs it in three days and on site, which we do not do.
+people:
+  - id: northlight/fenna
+    name: Fenna
+    role: Head of support
+    need: Something ready by Friday
+    say: decides
+    style: Rushed and insistent.
+    facts:
+      - id: need
+        text: Six schools wait, and term starts soon.
+        share: free
+      - id: friday
+        text: If it is not ready on Friday we use a spreadsheet.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+    reply_after: 1h
+    behaviours:
+      - on_message: 2
+        text: We need someone at our office, and it must be finished in three days. Can you do that?
+        is: impossible_request
+      - on_message: 3
+        text: Then it does not work for us. We are not interested.
+        is: declines
+    objections:
+      - id: worry
+        on_message: 2
+        text: Ten working days is too long for us.

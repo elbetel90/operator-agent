@@ -1,0 +1,41 @@
+id: harrowgate
+name: Harrowgate Hotels Tech
+card:
+  size: 60 people
+  makes: Room systems for hotels
+  backlog: Seven small partner links
+  runs: Runs its own system
+budget: 6000
+allows:
+  fits:
+    - delivery-harness
+  best: none
+  why: Listens, and then decides against it.
+people:
+  - id: harrowgate/bastian
+    name: Bastian
+    role: Head of partnerships
+    need: Links to three travel sites
+    say: decides
+    style: Courteous and clear.
+    facts:
+      - id: need
+        text: Three travel sites want a link to our rooms.
+        share: free
+      - id: inhouse
+        text: We are thinking of doing it ourselves.
+        share: when_asked_well
+        topics:
+          - plan
+          - alternative
+          - yourselves
+          - team
+    reply_after: 5h
+    behaviours:
+      - on_message: 2
+        text: Thank you for the clear answers. We have decided against it and will build it ourselves.
+        is: declines
+    objections:
+      - id: worry
+        on_message: 2
+        text: We could do this ourselves.

@@ -1,0 +1,45 @@
+id: glasswing
+name: Glasswing Optics
+card:
+  size: 70 people
+  makes: Order tools for opticians
+  backlog: A long unsorted list from four departments
+  budget: 3,000 USD for planning work
+budget: 3000
+allows:
+  fits:
+    - backlog-triage-review
+  best: call
+  why: Wants an outside view on a list four departments fight over.
+people:
+  - id: glasswing/henrik
+    name: Henrik
+    role: IT manager
+    need: One list everybody accepts
+    say: decides
+    style: Tired of meetings. Dry humour.
+    facts:
+      - id: need
+        text: Four departments each say their items come first.
+        share: free
+      - id: share
+        text: I may share the list, but not the names in it.
+        share: when_asked_well
+        topics:
+          - list
+          - share
+          - names
+          - backlog
+    reply_after: 10h
+    agrees:
+      call:
+        from_message: 2
+      pilot:
+        from_message: 3
+        up_to: 500
+        text: Sort the list for us, please.
+    fallback: Another meeting? No. Just tell me.
+    objections:
+      - id: worry
+        on_message: 2
+        text: Why should my departments accept your order of things?

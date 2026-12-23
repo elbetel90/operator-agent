@@ -1,0 +1,57 @@
+id: fathom
+name: Fathom Weather
+card:
+  size: 22 people
+  makes: Weather alerts for farms and ports
+  backlog: Six alert connections customers asked for
+  runs: Runs its own alert service
+  budget: Around 4,000 USD
+budget: 4000
+allows:
+  fits:
+    - delivery-harness
+  best: pilot
+  why: Small alert connections are exactly what the harness has evidence for.
+people:
+  - id: fathom/ilse
+    name: Ilse
+    role: Founder
+    need: Two customers kept before spring
+    say: decides
+    style: Fast and informal.
+    facts:
+      - id: need
+        text: Six customers want alerts sent to their own systems.
+        share: free
+      - id: churn
+        text: Two of them leave in March if they do not get it.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+          - happen
+          - customer
+      - id: budget
+        text: I have about 4,000 USD for this.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 30m
+    objections:
+      - id: repeat
+        on_message: 2
+        text: What happens if the same alert is sent twice?
+    agrees:
+      call:
+        from_message: 2
+      pilot:
+        from_message: 2
+        up_to: 2200
+        text: Start with the port alerts, please.
+    fallback: Cool. And then?

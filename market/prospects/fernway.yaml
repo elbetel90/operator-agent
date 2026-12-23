@@ -1,0 +1,51 @@
+id: fernway
+name: Fernway Ticketing
+card:
+  size: 52 people
+  makes: Ticket sales for small theatres
+  backlog: A dozen partner requests, each a small service
+  runs: Runs its own platform
+budget: 9000
+allows:
+  fits:
+    - delivery-harness
+  best: call
+  why: A clear fit, but it wants to talk before it buys.
+people:
+  - id: fernway/imani
+    name: Imani
+    role: Head of product
+    need: Partner requests off the pile
+    say: decides
+    style: Warm but short of time.
+    facts:
+      - id: need
+        text: Partners keep asking for small additions and we keep saying no.
+        share: free
+      - id: budget
+        text: I can spend up to 9,000 USD this quarter.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+      - id: peak
+        text: Nothing can change during the two weeks before a festival.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+          - risk
+    reply_after: 5h
+    objections:
+      - id: load
+        on_message: 2
+        text: Will it break when sales open and everybody comes at once?
+    agrees:
+      call:
+        from_message: 2
+    fallback: Tell me more, briefly.

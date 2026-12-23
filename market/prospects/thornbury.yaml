@@ -1,0 +1,39 @@
+id: thornbury
+name: Thornbury Print
+card:
+  size: 50 people
+  makes: Printed packaging
+  backlog: An agency does all changes under a contract until 2029
+  runs: Hosted by the agency
+budget: 7000
+allows:
+  fits: []
+  best: none
+  why: Bound to an agency by contract.
+people:
+  - id: thornbury/ernst
+    name: Ernst
+    role: Managing director
+    need: No change of vendor
+    say: decides
+    style: Short.
+    facts:
+      - id: agency
+        text: Our agency does all of that.
+        share: free
+      - id: exit
+        text: Leaving the agency costs 20,000 USD.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+          - contract
+          - agency
+          - leave
+    objections:
+      - id: worry
+        on_message: 2
+        text: We have an agency for that.

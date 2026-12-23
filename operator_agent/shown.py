@@ -1,0 +1,50 @@
+"""Keep the outside copies of our records up to date: the pipeline board and the owner's approvals queue.
+
+Our database stays the truth. A changed record is shown whole, so showing it twice after a crash changes nothing.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from typing import Any
+
+from . import control, traces
+from .clock import VirtualClock
+from .db import Database
+from .services import ServiceError, Services
+
+
+def _records(db: sqlite3.Connection) -> list[tuple[str, str, dict[str, Any]]]:
+    out = [("pipeline", r["person"], {k: r[k] for k in ("person", "company", "product", "stage", "next_step", "next_at")})
+           for r in db.execute("SELECT * FROM pipeline ORDER BY person")]
+    for r in db.execute("SELECT a.*, o.text, o.agent, o.body, o.edited FROM approvals a JOIN outbox o ON o.id = a.outbox ORDER BY a.id"):
+        out.append(("approvals", str(r["id"]), {**{k: r[k] for k in ("id", "kind", "company", "person", "agent", "text", "why", "quoted", "status", "asked_at")},
+                                                "terms": json.loads(r["terms"]), "asks": None if r["text"] else json.loads(r["body"])}))
+    return out
+
+
+def show(database: Database, clock: VirtualClock, services: Services, guards_off: frozenset[str]) -> int:
+    """Show every record that changed since it was last shown. A service that is down gets them next time."""
+    with database.read() as db:
+        if control.stopped(db, guards_off):
+            return 0
+        seen = {(r["place"], r["id"]): r["digest"] for r in db.execute("SELECT * FROM shown")}
+        records = _records(db)
+    done, down = [], set()
+    for place, id, body in records:
+        digest, service = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest(), getattr(services, place)
+        if service is None or place in down or seen.get((place, id)) == digest:
+            continue
+        try:
+            service.put(id, body)
+            done.append((place, id, digest))
+        except ServiceError:
+            down.add(place)
+    if done or down:
+        with database.write() as db:
+            db.executemany("INSERT INTO shown (place, id, digest) VALUES (?,?,?) ON CONFLICT (place, id) DO UPDATE SET digest = excluded.digest", done)
+            if down:
+                traces.write(db, clock.now(), outcome="not_shown", places=sorted(down))
+    return len(done)

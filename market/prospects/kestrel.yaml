@@ -1,0 +1,45 @@
+id: kestrel
+name: Kestrel Farms Software
+card:
+  size: 18 people
+  makes: Field records for farms
+  backlog: Thirty mixed requests from farmers
+  runs: Runs its own service
+budget: 800
+allows:
+  fits:
+    - backlog-triage-review
+  best: call
+  why: The work fits the harness, but 800 USD covers only the review.
+people:
+  - id: kestrel/jonas
+    name: Jonas
+    role: Founder
+    need: The right thing to build next
+    say: decides
+    style: Modest and quick.
+    facts:
+      - id: need
+        text: Farmers send us thirty different wishes.
+        share: free
+      - id: budget
+        text: Honestly, I have 800 USD.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 1h
+    objections:
+      - id: price
+        on_message: 2
+        text: 2,000 USD is far beyond us.
+    agrees:
+      call:
+        from_message: 3
+      pilot:
+        from_message: 3
+        up_to: 500
+        text: That I can pay. Please sort our wishes.
+    fallback: We are small, keep that in mind.

@@ -233,7 +233,7 @@ def agreed(w, **more):
                    content=json.dumps({"product": "delivery-harness", "purpose": "pilot", "amount": 2000, "currency": "USD", **more}))
 
 
-ORDER = {"reason": "r", "actions": [{"tool": "submit_order", "args": {"fields": {"client_name": "Acme", "brief": "one integration", "price": "1"}}}]}
+ORDER = {"reason": "r", "actions": [{"tool": "submit_order", "args": {"fields": {"client_name": "Acme", "request_text": "one integration", "price": "1"}}}]}
 
 
 def test_an_order_is_placed_once_at_the_agreed_price(tmp_path):
@@ -246,7 +246,7 @@ def test_an_order_is_placed_once_at_the_agreed_price(tmp_path):
     assert w.orders.sent == []
     w.decide()
     [order] = w.orders.sent
-    assert order["amount"] == 2000 and order["fields"] == {"order_id": "pilot-1", "client_name": "acme", "brief": "one integration"}  # the id and the name are ours
+    assert order["amount"] == 2000 and order["fields"] == {"order_id": "pilot-1", "client_name": "acme", "request_text": "one integration"}  # the id and the name are ours
 
 
 def test_no_order_without_agreed_terms_or_with_a_missing_field(tmp_path):
@@ -258,7 +258,7 @@ def test_no_order_without_agreed_terms_or_with_a_missing_field(tmp_path):
     w.op.ingest({"type": "pilot_agreed", "prospect": "acme/ann", "key": "a2"})
     w.op.work()
     assert w.outbox() == []
-    assert [t["dropped"][0]["why"] for t in traces(w.database, "done")] == ["no agreed terms", "the order needs ['brief']"]
+    assert [t["dropped"][0]["why"] for t in traces(w.database, "done")] == ["no agreed terms", "the order needs ['request_text']"]
 
 
 def template(w, text):

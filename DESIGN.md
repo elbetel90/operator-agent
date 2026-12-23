@@ -507,10 +507,12 @@ A product entry's `evidence[]` lists claims like this:
   - Some personas change their mind partway through the week [S5].
 - **The persona player:** a cheap model plays each person from their file only. Its sealed facts are released when a message asks well. It replies into the mail sandbox.
 - **`market/owner-script.yaml`:** the owner's timed decisions [S4]. It includes:
-  - approvals, edits and refusals;
+  - approvals, edits and refusals, chosen by the first line whose conditions hold;
   - one price change and one rule change partway through;
-  - a stand-in while the owner is away;
-  - the owner's people, with the hidden rules they hold.
+  - the days the owner is away. Nobody stands in, so a question that waits longer than the owner's limit is closed, never approved;
+  - the owner's people, with the hidden rules they hold;
+  - the calendar's free slots, and how the fake factory's orders go.
+- **Hidden parts stay outside.** Only a company's `card` and its people's names and roles enter the system's directory. What people keep back, and the best end a company allows, are read by the simulator and the checks only.
 - **The sales-week runner:** it advances virtual time through four weeks. It injects the faults in S6: duplicate events, a service outage, and worker and sender kills. It exports `memory/week-N/` and `traces/`.
 - **`RESULTS.md`** is generated from the database [K8].
 - **Model use.** The plan must fit OpenRouter's rate and daily limits [X4].
@@ -527,6 +529,8 @@ The agents and executor never know which world they are in. A **services port** 
 4. approvals
 5. delivery
 6. owner's people
+
+Mail, calendar, delivery and the owner's people take a key and can say whether they have seen it (`send`, `find`). The pipeline and the approvals only show our records: each changed record is put there whole, so putting it twice after a crash changes nothing.
 
 There are two adapters:
 - **sandbox:** our own mail sandbox, pipeline, calendar, owner script and fake factory;

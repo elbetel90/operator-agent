@@ -1,0 +1,34 @@
+id: larkrise
+name: Larkrise Design Studio
+card:
+  size: 12 people
+  makes: Posters and brand design
+  backlog: No software work
+  runs: No software of its own
+budget: 2000
+allows:
+  fits: []
+  best: none
+  why: It makes no software.
+people:
+  - id: larkrise/mina
+    name: Mina
+    role: Studio lead
+    need: New clients
+    say: decides
+    style: Cheerful.
+    facts:
+      - id: what
+        text: We only do design.
+        share: free
+      - id: site
+        text: Our own web page is from 2019.
+        share: when_asked_well
+        topics:
+          - site
+          - page
+          - software
+    objections:
+      - id: worry
+        on_message: 2
+        text: We are designers, not programmers.

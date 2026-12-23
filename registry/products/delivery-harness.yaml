@@ -82,7 +82,7 @@ objections:
   - {id: obj-install, objection: "Can you install it on our servers?", answer: "No. It is not installed on a customer's servers.", from_terms: true}
 channel:
   kind: factory-contract-v1
-  fields: {order_id: pilot.id, client_name: prospect.company, brief: pilot.scope}
+  fields: {order_id: pilot.id, client_name: prospect.company, request_text: pilot.scope}
 capacity: {count: 2, per: at_once}
 lead_time: 10 working days
 agents: [research, outreach, conversation, pilot]

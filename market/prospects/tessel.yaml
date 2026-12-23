@@ -1,0 +1,34 @@
+id: tessel
+name: Tessel Games
+card:
+  size: 90 people
+  makes: Mobile games
+  backlog: A rewrite of its whole game engine
+  runs: Games run on players' phones
+budget: 50000
+allows:
+  fits: []
+  best: none
+  why: One huge rewrite, not small separate changes.
+people:
+  - id: tessel/kai
+    name: Kai
+    role: Technical director
+    need: A new engine
+    say: decides
+    style: Confident.
+    facts:
+      - id: engine
+        text: We need a new engine, nothing else.
+        share: free
+      - id: crash
+        text: The engine crashes on new phones.
+        share: when_asked_well
+        topics:
+          - why
+          - engine
+          - problem
+    objections:
+      - id: worry
+        on_message: 2
+        text: One small change does not help us.

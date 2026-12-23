@@ -397,7 +397,7 @@ def test_everyone_with_an_old_quote_is_listed(tmp_path):
 
 
 def test_an_order_survives_an_outage_and_is_placed_once(tmp_path):
-    w = World(tmp_path, [{"reason": "r", "actions": [{"tool": "submit_order", "args": {"fields": {"client_name": "Acme", "brief": "one"}}}]}])
+    w = World(tmp_path, [{"reason": "r", "actions": [{"tool": "submit_order", "args": {"fields": {"client_name": "Acme", "request_text": "one"}}}]}])
     with w.database.write() as db:
         memory.add(db, scope="work", subject="acme", kind="signed_terms", source="t", at=NOW, status="active",
                    content=json.dumps({"product": "delivery-harness", "purpose": "pilot", "amount": 2000, "currency": "USD"}))

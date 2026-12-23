@@ -1,0 +1,42 @@
+id: pinecrest
+name: Pinecrest Housing
+card:
+  size: 110 people
+  makes: Tenant software for housing groups
+  backlog: Several hundred open items, never sorted
+budget: 4000
+allows:
+  fits:
+    - backlog-triage-review
+  best: none
+  why: Would fit, but nobody there has time this quarter.
+people:
+  - id: pinecrest/dorte
+    name: Dorte
+    role: Head of IT
+    need: Peace until the audit
+    say: decides
+    style: Overloaded.
+    facts:
+      - id: audit
+        text: We have an audit until March.
+        share: free
+      - id: after
+        text: After the audit I would look at the list.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+          - audit
+          - later
+    reply_after: 2d
+    behaviours:
+      - silent_from: 2
+    fallback: Not now.
+    objections:
+      - id: worry
+        on_message: 2
+        text: I have no time to read this.

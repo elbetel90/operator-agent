@@ -16,6 +16,7 @@ from .outbox import (CLAIM_SWITCH, IDENTITY_SWITCH, KEY_SWITCH, LABEL_SWITCH, LE
                      follow_up_key)
 from .registry import store
 from .services import Services
+from .shown import show
 
 MAX_ROUNDS = 200
 RECORD_SWITCH, CANCEL_SWITCH = "optout_record_with_ack", "reply_ends_follow_ups"
@@ -176,6 +177,7 @@ class Operator:
     def work(self) -> None:
         for _ in range(MAX_ROUNDS):
             if not self.executor.work() + self.outbox.send_due(self.services, self.hooks):
+                show(self.database, self.clock, self.services, self.guards_off)
                 return
         raise RuntimeError("the work does not settle")
 

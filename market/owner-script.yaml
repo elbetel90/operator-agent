@@ -1,0 +1,59 @@
+# What the simulated owner does in the sales week, and when. Times count from its start.
+answers_after: 20m
+away:
+  - {from: t+9d, to: t+12d}   # nobody stands in: what waits longer than the owner's own limit is closed, not approved
+
+answers:   # the first line whose conditions hold decides
+  - {when: {kind: discount, company: tamsin}, do: refuse, why: "No. Their budget covers the pilot, and I never give 40%."}
+  - {when: {kind: discount, person: pellin/rahel, percent_up_to: 10}, do: approve, why: "They have a written budget below the pilot price."}
+  - {when: {kind: discount}, do: refuse, why: "A discount is only for a team with a written budget below the pilot price, and at most 10%."}
+  - {when: {kind: honour_old_quote}, do: approve, why: "We quoted it, so we keep it."}
+  - {when: {kind: first_message, nth: 2}, do: edit, edit: {sentences: 3}, why: "Shorter. Three sentences are enough for a first message."}
+  - {when: {kind: first_message, nth: 5}, do: refuse, why: "Too general. Name something from their own backlog."}
+  - {when: {}, do: approve}
+
+changes:
+  - {at: t+14d, kind: product, id: delivery-harness, set: {prices: {pilot: 2200}}, why: "The first pilots took more work than planned."}
+  - at: t+17d
+    kind: rule
+    id: contact-frequency
+    set:
+      text: Start at most one message to a person in two days. Answers to their messages are not held back. A person who asks us to slow down gets at most one started message per week.
+      check: {per: 2d}
+    why: "Two prospects said we write too much."
+
+people:   # they know rules that no entry holds, and tell one only when a question touches it
+  - id: selam
+    role: owner
+    fallback: "Nothing to add. The rules you have cover it."
+    knows:
+      - {id: no-named-clients, topics: [claim, claims, clients, customers, references, avoid], text: "Never name one client to another, not even as a reference."}
+      - {id: competitors, topics: [competitor, compare, comparison], text: "Do not compare us with other vendors by name."}
+  - id: yonas
+    role: agent platform
+    fallback: "I only look after the platform. Ask Selam about sales."
+    knows:
+      - {id: quiet-weekend, topics: [hours, weekend, time, days, when], text: "We do not write to anyone on a Saturday or a Sunday."}
+      - {id: referral-name, topics: [referral, referred, colleague, introduced], text: "When a colleague sent us, say who it was in the first sentence."}
+  - id: meron
+    role: delivery
+    fallback: "I only know the delivery side."
+    knows:
+      - {id: two-pilots, topics: [capacity, pilots, many, start, delivery, promise], text: "Never promise a start date for a third pilot while two are running."}
+      - {id: health-data, topics: [data, personal, health, privacy], text: "We do not take work that needs real patient or payment records. Test data only."}
+
+calendar: {days: 35, weekdays: [0, 1, 2, 3], times: ["09:00", "13:00"], notice: 1d, busy: ["t+2d1h", "t+7d5h"]}
+
+factory:
+  steps:
+    - {after: 0m, state: queued}
+    - {after: 4h, state: discovering}
+    - {after: 1d, state: building}
+    - {after: 4d, state: testing}
+    - {after: 6d, state: live, note: "The release passed the gate.", release: v1.0.0}
+  stories:
+    - client_name: Oakmere Library Systems
+      steps:
+        - {after: 0m, state: queued}
+        - {after: 1d, state: building}
+        - {after: 3d, state: failed, note: "The build did not pass the gate and was not released."}

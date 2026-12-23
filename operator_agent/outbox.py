@@ -17,7 +17,7 @@ from .clock import VirtualClock, parse_duration, parse_time
 from .db import Database
 from .parts import TOOLS as ALL_TOOLS
 from .registry import store
-from .services import ServiceError, Services
+from .services import ServiceError, Services, Taken
 
 MAX_REDRAFTS = 3
 TRUSTED = {"first_message", "new_template", "reply"}  # what the owner can stop approving one by one
@@ -402,6 +402,10 @@ class Outbox:
                                               sender=self._sender(), **extra)
             except ServiceError as e:
                 self._later(id, e)
+                continue
+            except Taken as e:  # a clear no: it did not happen and will not
+                with self.database.write() as db:
+                    self._refuse(db, db.execute("SELECT * FROM outbox WHERE id = ?", (id,)).fetchone(), "service", str(e)[:200])
                 continue
             hooks.point("after_send", to=to)
             self._sent(id)
