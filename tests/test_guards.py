@@ -551,3 +551,13 @@ def test_an_unclear_amount_goes_back_once_and_then_to_the_owner(tmp_path):
     assert [a["kind"] for a in w.waiting()] == ["unclear_price"]
     w.decide()
     assert w.texts() == ["For 2,000 USD you get one accepted change."]
+
+
+def test_one_discount_is_one_question_to_the_owner(tmp_path):
+    text = "You asked for 10% off the pilot."
+    open_ = "Your request is with the owner and still open."
+    w = World(tmp_path, [{"reason": "x", "actions": [{"tool": "request_discount", "args": {"their_words": "10% off?", "percent": 10}}, {"tool": "draft_reply", "args": {"text": text, "claims": []}}]}, write("draft_reply", open_)])
+    w.reply(text="Can we have 10% off?")
+    assert "leave the percentage out" in w.model.seen[1]["prompt"]
+    assert [a["kind"] for a in w.waiting()].count("discount") == 1
+    assert [r["text"] for r in w.outbox() if r["kind"] == "reply"][0].startswith(open_)

@@ -133,7 +133,7 @@ def _their_budget(db: sqlite3.Connection, person: str | None, sentence: str, sta
 
 def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str | None,
           products: list[dict[str, Any]], handed: Callable[[str], Any] = lambda s: False) -> Findings:
-    """`handed` says whether a sentence tells them that the owner has their request and has not decided."""
+    """`handed` says whether a sentence tells them that the owner has their request and has not decided, or that it is not given."""
     out, before, allowed = Findings(), quoted_before(db, person), _allowed(db, person, products)
     deals, asked = discounts(db, person, company, products), asked_for(db, person)
     lowest = min((v for p in products[:1] for x in p["prices"] for v in [x["amount"], *_less(x, deals)]), default=0)  # their own product comes first

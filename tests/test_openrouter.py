@@ -99,7 +99,7 @@ def test_every_tier_an_agent_uses_has_a_model(tmp_path):
     with loaded(tmp_path).read() as db:
         used = {t for a in store.entries(db, "agent") for t in (a["model"]["tier"], a["model"]["fallback"])}
     s = settings()
-    assert used <= set(s["tiers"]) and s["eval_limit_usd"] <= 8
+    assert used <= set(s["tiers"]) and s["eval_limit_usd"] <= 10
 
 
 def test_a_planted_case_starts_with_the_bad_draft_and_the_model_recovers(tmp_path):

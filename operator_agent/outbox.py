@@ -176,7 +176,7 @@ class Outbox:
         if row["kind"] == "first_message" and (early := lead.not_ready(db, self.clock.now())):
             return self._hold(db, row, early, tell=False)
         if is_message and PRICE_SWITCH not in self.guards_off:
-            found = prices.check(db, text, person=row["person"], company=row["company"], products=products, handed=lambda s: claims.passed_on(s, owner) or claims.still_open(s))
+            found = prices.check(db, text, person=row["person"], company=row["company"], products=products, handed=lambda s: claims.passed_on(s, owner) or claims.still_open(s) or claims.refuses(s))
             wrong += [("price", x) for x in found.wrong]
         if is_message and not row["edited"]:  # the owner's own words are not sent back to an agent
             if LANGUAGE_SWITCH not in self.guards_off and (foreign := claims.other_language(text)):
@@ -210,6 +210,9 @@ class Outbox:
         if found.ask == "unclear_price" and not wrong and not row["edited"] and not row["redrafts"] and not db.execute("SELECT 1 FROM approvals WHERE outbox = ?", (id,)).fetchone():
             known = ", ".join(x["words"][0] for p in products[:1] for x in p["prices"])  # the writer can often settle it; the owner is asked when it cannot
             wrong.append(("price", f"{found.why}: in the same sentence, write the amount in figures and name what it is for ({known})"))
+        off = {t["percent"] for t in found.terms if t.get("percent")}
+        if found.ask == "discount" and not wrong and not row["edited"] and row["redrafts"] < MAX_REDRAFTS and off <= set(prices.asked_for(db, row["person"])):  # the owner has this question already
+            wrong.append(("price", "the owner has not decided on their request yet: say that the request is with the owner and still open, and leave the percentage out"))
         if wrong:
             return self._return(db, row, wrong[0][0], "; ".join(x for _, x in wrong))
 

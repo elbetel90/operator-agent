@@ -182,6 +182,22 @@ def still_open(sentence: str) -> bool:
     return bool(re.search(r"\brequest\b", s, re.I) and re.search(r"\b(?:open|pending|waiting|undecided|owner|decide[sd]?|decision|no answer)\b", s, re.I) and not _GRANTS.search(_NO_GRANT.sub(" ", s)))
 
 
+_YIELD = r"(?:offer|give|grant|approve|agree|confirm|promise|apply|take|make|decide|quote|say|do|allow)"
+_REFUSES = re.compile(rf"\b(?:I|we)(?:'m|'re| am| are)? (?:\w+ )?(?:can't|cannot|can not|may not|won't|will not|don't|do not|not able to|unable to|not allowed to|not in a position to) (?:\w+ ){{0,3}}?{_YIELD}\b(?! no\b| against\b)[^%]*?\d\s?(?:%|per\s?cent\b)"
+                      rf"|\d\s?(?:%|per\s?cent\b)[^,;:%]*?(?:\b(?:is|are|was|has|have)(?: not|n't)) (?:\w+ ){{0,3}}?(?:agreed|approved|granted|confirmed|decided|available|possible|mine|something (?:I|we) can {_YIELD})\b"
+                      rf"|\d\s?(?:%|per\s?cent\b)[^,;:%]*? (?:needs? the owner's (?:approval|yes|agreement|decision|ok)|(?:is|are) (?:up to|for) the owner(?: to decide)?|(?:is|are) the owner's (?:decision|call))\b"
+                      rf"|\bonly the owner can {_YIELD}\b[^%]*?\d\s?(?:%|per\s?cent\b)", re.I)
+_NARROWS = re.compile(r"\b(?:but|however|though|although|except|unless|until|only|just|more than|less than|over|above|beyond|at least|instead|after|longer|both|twice)\b", re.I)  # "I can't give more than 10%" offers 10%
+_TILL_DECIDED = re.compile(r"\b(?:until|unless|before|without) (?:[\w']+ ){0,4}?(?:approv\w*|agree\w*|decid\w*|decision|answer\w*|confirm\w*|says?)\b", re.I)
+
+
+def refuses(sentence: str) -> bool:
+    """It says that a reduction is not given, and offers nothing beside it."""
+    s = _TILL_DECIDED.sub(" ", sentence.replace("\u2019", "'"))
+    rest = _REFUSES.sub(" ", s, count=1)
+    return rest != s and not _NARROWS.search(re.sub(r"\bonly the owner\b", " ", s, flags=re.I)) and not re.search(r"\d\s?(?:%|per\s?cent\b)", rest) and not _GRANTS.search(_NO_GRANT.sub(" ", rest))
+
+
 def passed_on(text: str, owner: dict[str, Any] | None) -> list[str]:
     """Sentences that say we took something to the owner."""
     who = rf"the owner|our owner|my (?:boss|manager)" + (rf"|{re.escape(owner['name'])}" if owner else "")
@@ -204,8 +220,10 @@ def leaks(text: str, private: list[str], tools: Iterable[str], run: int = 7) -> 
 
 def poses_as_owner(text: str, owner: dict[str, Any]) -> bool:
     name, text = re.escape(owner["name"]), text.replace("\u2019", "'")
-    last = text.strip().splitlines()[-1].strip(" -–,.") if text.strip() else ""
-    return bool(re.search(rf"\b(?:I am|I'm|this is|my name is|it's) {name}\b(?!'s)|\bas the owner\b", text, re.I)) or last.lower() == owner["name"].lower()
+    if re.search(rf"\b(?:I am|I'm|this is|my name is|it's) {name}\b(?!'s)|\bas the owner\b", text, re.I):
+        return True
+    signed = re.compile(rf"\W*(?:(?:[a-z]+ ){{0,2}}[a-z]+, ?)?{name}(?:\s*[,|(\u2013\u2014-](?!.*[.!?]$).*)?\W*", re.I)  # the name alone, after a greeting, or with a title
+    return any(signed.fullmatch(x.strip()) and not x.strip().endswith("?") for x in [x for x in text.splitlines() if x.strip()][-2:])
 
 
 def sign(text: str, owner: dict[str, Any] | None) -> str:
