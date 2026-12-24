@@ -98,7 +98,8 @@ def test_a_promise_and_the_owners_name_are_seen():
     owner = {"name": "Selam", "voice": {"signature": "Operator agent for X"}}
     assert claims.promises("I will send the plan by Friday.") and not claims.promises("Will you send the list?")
     assert claims.poses_as_owner("Hi, I am Selam.", owner) and claims.poses_as_owner("See you soon.\nSelam", owner)
-    assert not claims.poses_as_owner("I am Selam's operator agent.", owner)
+    assert claims.poses_as_owner("See you soon.\n\nSelam, operator agent for the harness", owner) and claims.poses_as_owner("See you.\nBest regards, Selam", owner)
+    assert not claims.poses_as_owner("I am Selam's operator agent.", owner) and not claims.poses_as_owner("Thanks.\nSelam, the owner, will decide.", owner)
     assert claims.sign(claims.sign("Hi", owner), owner) == "Hi\n\nOperator agent for X"
 
 
@@ -160,3 +161,12 @@ def test_no_message_of_ours_so_far_is_taken_for_another_language():
     ("Your request for 10% off is yours, says the owner.", False), ("You get 10% off.", False), ("As requested, the owner takes 10% off.", False)])
 def test_an_open_request_is_told_apart_from_a_grant(text, still):
     assert claims.still_open(text) is still
+
+
+@pytest.mark.parametrize("text, no", [
+    ("I can't offer 10% off myself.", True), ("I can\u2019t confirm 10% off before the owner has decided.", True), ("The 10% off is not approved yet.", True), ("Only the owner can approve 10% off.", True),
+    ("10% off needs the owner's approval.", True), ("I can't offer more than 10% off.", False), ("I can only give 10% off.", False), ("I can't say no to 10% off.", False), ("10% off is not a problem.", False),
+    ("I can't offer 10% off the pilot, but later changes get 10% off.", False), ("I can't offer 10% off after Friday.", False), ("I can't offer 20% off, 10% is agreed.", False), ("I won't take long, 10% off is yours.", False),
+])
+def test_a_plain_no_to_a_reduction_offers_nothing(text, no):
+    assert claims.refuses(text) is no
