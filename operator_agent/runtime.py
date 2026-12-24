@@ -177,6 +177,8 @@ class Operator:
         result = store.put(db, change["kind"], change["entry"], at=self.clock.iso(), source=f"event:{seq}")
         traces.write(db, self.clock.now(), outcome="entry_changed" if result.ok else "entry_refused", event=seq,
                      entry=f"{result.kind}:{result.id}@{result.version}", errors=result.errors)
+        if event.get("at_start"):  # the lead plans on all of them together, when the campaign begins
+            db.execute("UPDATE events SET status = 'done', handler = 'code' WHERE seq = ?", (seq,))
         if result.ok:
             self.outbox.recheck(db)
             if lead.running(db):  # a change may bring rules that nobody has written down

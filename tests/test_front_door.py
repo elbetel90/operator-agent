@@ -76,7 +76,7 @@ def test_health_and_every_tool_is_answered(tmp_path):
     relay, _ = serve(tmp_path, [call(2, "deliver", {"event_id": "e", "kind": "k", "payload": {}, "virtual_now": now})])
     assert relay.replies["m2"]["output"]["event_id"] == "e"
     relay, _ = serve(tmp_path, [call(3, "status")])
-    assert relay.replies["m3"]["output"] == {"state": "working"}
+    assert relay.replies["m3"]["output"] == {"state": "idle"}  # accepted, but no worker has shown up
     relay, _ = serve(tmp_path, [call(4, "stop", {"stop_id": "x", "reason": "r", "virtual_now": now})])
     assert relay.replies["m4"]["output"] == {"stopped": True}
     assert relay.auth == {f"Bearer {KEY}"}

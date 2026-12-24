@@ -172,7 +172,7 @@ class Executor:
                 if spare and spare != tier:  # the rest of this step runs on the backup model; the next step starts on the first again
                     used["fell_back"], tier, spare = f"{tier} to {spare}: {e}", spare, None
                     continue
-                return self._give_back(row, agent, holder, used, f"model: {e or type(e).__name__}")
+                return self._give_back(row, agent, holder, used, f"model: {e or type(e).__name__}", ours=False)
             used["calls"] += 1
             used["tokens_in"] += answer.tokens_in
             used["tokens_out"] += answer.tokens_out
@@ -209,18 +209,19 @@ class Executor:
                 return "the owner approved this already: tell them their price"
         return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]})
 
-    def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str) -> bool:
-        """The step failed. Its event waits for another try, and after the last one it is reported."""
+    def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str, ours: bool = True) -> bool:
+        """The step failed. Its event waits for another try, and after the last one it is reported.
+        A model that cannot be reached is not the event's fault, so that is tried for as long as it takes."""
         with self.database.write() as db:
-            last = row["attempts"] + 1 >= MAX_ATTEMPTS
+            last = ours and row["attempts"] + 1 >= MAX_ATTEMPTS
             # Only while it is still ours: the event may have been taken over after our lease ran out.
-            later = self.clock.now() + RETRY * (row["attempts"] + 1)
-            db.execute("UPDATE events SET status = ?, not_before = ? WHERE seq = ? AND status = 'running'",
-                       ("failed" if last else "new", later.isoformat().replace("+00:00", "Z"), row["seq"]))
+            later = self.clock.now() + RETRY * (row["attempts"] + 1 if ours else 1)
+            db.execute("UPDATE events SET status = ?, not_before = ?, attempts = attempts - ? WHERE seq = ? AND status = 'running'",
+                       ("failed" if last else "new", later.isoformat().replace("+00:00", "Z"), 0 if ours else 1, row["seq"]))
             if row["company"]:
                 leases.release(db, row["company"], holder)
             traces.write(db, self.clock.now(), outcome="failed" if last else "will_retry", event=row["seq"], agent=agent["id"],
-                         cost_usd=used["cost_usd"], usage=used, why=why)
+                         cost_usd=used["cost_usd"], usage=used, why=why, tell=last)
         return False
 
     def _save(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, sections: list[context.Section],

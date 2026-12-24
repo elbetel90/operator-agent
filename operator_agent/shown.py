@@ -16,8 +16,20 @@ from .db import Database
 from .services import ServiceError, Services
 
 
+def _reason(db: sqlite3.Connection, r: sqlite3.Row) -> str | None:
+    """Why a prospect went to the owner, or was not contacted. The board says it with the state."""
+    if r["stage"] == "handed_to_owner":
+        by_code = db.execute("SELECT id, json_extract(body, '$.reason') AS reason FROM traces WHERE outcome = 'handed_to_owner' AND json_extract(body, '$.person') = ? ORDER BY id DESC LIMIT 1", (r["person"],)).fetchone()
+        by_agent = db.execute("SELECT json_extract(args, '$.reason') AS reason FROM actions WHERE tool = 'handoff_owner' AND person = ? AND status NOT IN ('dropped', 'refused') ORDER BY id DESC LIMIT 1", (r["person"],)).fetchone()
+        return next((x["reason"] for x in (by_agent, by_code) if x and x["reason"]), None)
+    if r["stage"] == "unfit":
+        note = db.execute("SELECT content FROM memory WHERE kind = 'qualification' AND subject = ? AND replaced_by IS NULL AND content != '' ORDER BY id DESC LIMIT 1", (r["company"],)).fetchone()
+        return json.loads(note["content"])["reason"] if note else None
+    return None
+
+
 def _records(db: sqlite3.Connection) -> list[tuple[str, str, dict[str, Any]]]:
-    out = [("pipeline", r["person"], {k: r[k] for k in ("person", "company", "product", "stage", "next_step", "next_at")})
+    out = [("pipeline", r["person"], {k: r[k] for k in ("person", "company", "product", "stage", "next_step", "next_at")} | {"reason": _reason(db, r)})
            for r in db.execute("SELECT * FROM pipeline ORDER BY person")]
     for r in db.execute("SELECT a.*, o.text, o.agent, o.body, o.edited FROM approvals a JOIN outbox o ON o.id = a.outbox ORDER BY a.id"):
         out.append(("approvals", str(r["id"]), {**{k: r[k] for k in ("id", "kind", "company", "person", "agent", "text", "why", "quoted", "status", "asked_at")},

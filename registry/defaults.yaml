@@ -1,0 +1,43 @@
+# What an entry gets when its owner's words do not say it. Each one used is named to the owner, so nobody takes it for a fact.
+# {name} is the owner's name. The careful choice stands here: everything waits, one order at a time.
+owner:
+  contact: {channel: owner_console}
+  people: []
+  goal:
+    text: Book qualified calls.
+    measure: qualified calls booked
+    target: 1
+    weeks: 4
+    path: [0, 0, 0, 1]
+    counts_when:
+      - {id: fits, text: "The team shows the product's fit signs."}
+      - {id: decider, text: "The person on the call decides, or the decider has agreed to the call."}
+      - {id: budget, text: "The team's stated budget covers the price it would pay, a discount counted only once the owner has approved it."}
+      - {id: booked, text: "The prospect confirmed the call and it is booked in a free slot of the owner."}
+  approves:
+    - {what: everything, up_to: "each first message, discount, order and promise, before it happens"}
+  stand_in: null
+  approval_timeout: 48h
+  heartbeat_every: 4h
+  usd_per_day: 1.5
+  voice:
+    sender_name: "Operator agent for {name}"
+    signature: "Operator agent for {name}"
+    tone: [plain and short, "specific to the reader's own work", no pressure and no exclamation marks, says no plainly]
+  trust_rule: {enabled: false}
+product:
+  status: live
+  terms: [Only what the owner has written in this entry.]
+  discounts: []
+  evidence: []
+  known_gaps: []
+  does_not:
+    - {id: not-listed, text: "Anything that this entry does not list."}
+  objections: []
+  channel: {kind: factory-contract-v1, fields: {order_id: pilot.id, client_name: prospect.company, request_text: pilot.scope}}
+  capacity: {count: 1, per: at_once}
+  lead_time: not stated
+  agents: [research, outreach, conversation, pilot]
+rule:
+  scope: business
+  check: {kind: advice}

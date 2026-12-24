@@ -540,16 +540,30 @@ Mail, calendar, delivery and the owner's people take a key and can say whether t
 
 There are two adapters:
 - **sandbox:** our own mail sandbox, pipeline, calendar, owner script and fake factory;
-- **simhours:** maps the same calls onto the operator contract's tools, and feeds the brief to the importer. Its tool names are filled in from the contract page (U1–U4). If the contract uses the relay, the Week 2 relay loop pattern is reused.
+- **simhours** (`operator_agent/live/`): maps the same calls onto the market's tools and feeds the brief to the importer. The relay loop is the Week 2 pattern.
+
+**The tool map** (`connections/simhours.yaml`) names the tool, its arguments and where its answer holds what we need, for each of our 16 operations, and the meaning of each kind of event. No tool name is in the code. The map is checked against the market's own `tools/list`; while something is missing the worker waits, and it takes a corrected file without a restart. The map is not part of the release gate, because it can only be finished when the market shows its tools.
+- *Exactly once:* every operation that does something has a way to look the key up, or the map has to state that the market treats a repeated key as one call. Otherwise the map is refused.
+- *Errors:* 500, 503, 408, 425, 429, a timeout and an error without a status mean "nobody knows", so the key is looked up first. Any other 4xx is a clear no.
+- *Authority:* an event is the owner's only because the map says that its kind is. A payload cannot give itself a type, a channel or a key.
+- *Outside text:* only the fields that the map names are taken over from an answer. A slot that is not a time is dropped.
+- *Order:* events are taken in the order of the market's time. A change the owner made earlier but that arrives later does not undo the later one.
+- *Unknown kinds:* the event is kept, reported to the owner and tried again when the map changes.
+
+**The importer** (`operator_agent/importer.py`) [R8, F3] reads the brief, and later what the owner says in free words. A model proposes changes to entries. Code checks that each quote stands in the text, that each number stands in its quote (also in words, and in the units of a duration), and that the entry passes the registry's checks. The model hears what was refused and may answer twice more. What a text cannot do: turn on the trust rule, approve a discount, or loosen a guard, an opt-out or an approval; that needs the console. For an owner we do not know, only the agents and our standard rules are used, with careful defaults from `registry/defaults.yaml`, and each default is named to the owner. A product of ours that the brief does not offer is paused for that run.
 
 ## 15. Running the final week [F7]
 
 The graded run lasts about 38 hours, from Friday 06:00 to Saturday 20:00 UTC.
 
-- **Processes:** the worker, the sender and the connection to Sim Hours (relay or HTTPS, per U2) run as separate processes under one supervisor script. Each is restarted automatically if it exits. Every restart is logged and traced, and recovery is the normal restart path in §7.
-- **Connection:** the adapter reconnects with backoff, and an outage on our side is treated like a service outage (§7). On the relay, polling `endpoint_inbox_next` resumes where it stopped.
-- **Health:** the health tool answers from the worker's last heartbeat time and the kill-switch state. It doesn't call a model, so it stays cheap and fast.
-- **Logs:** `worker.log`, `sender.log` and `relay.log`, one line per event, with a status command that prints the pipeline counts, outbox states, waiting approvals, the last error and cost so far.
+- **Processes:** the connection (`front_door`) and the worker run as separate processes under one supervisor. Each is started again when it ends, after 1 s, then 2 s, up to 60 s. Every start is logged and traced, and recovery is the normal restart path in §7. The worker does the work *and* the sending: we planned a third process for sending, but with one process a message that was "being sent" when it died can only be its own, so the lookup before a second send is always right. A lock keeps a second worker out, and both programs end when the supervisor is gone.
+- **Hanging:** the worker gives a sign of life at every model call and tool call. After 10 minutes without one it is replaced.
+- **Stop:** the connection writes the stop into the run's database itself, so it holds at once even while the worker waits for a model. Events that come meanwhile are kept. Only `live resume`, on this machine, starts it again.
+- **Connection:** it reconnects with backoff (up to 30 s), and an outage is treated like a service outage (§7). On the relay, polling `endpoint_inbox_next` resumes where it stopped.
+- **Time:** the market's time comes with each event, and between events from a clock tool or a stated rate. It is read again just before each send. After a gap there is one heartbeat, not one for each that was missed.
+- **Model outage:** an event whose model cannot be reached waits for as long as it takes. Only unusable answers count toward the three tries.
+- **Health:** answered from the stop switch and the worker's last sign of life. No model is called. A silent worker is reported as `idle`, because the contract knows only idle, working and stopped.
+- **Logs:** `worker.log`, `relay.log` and `supervisor.log`, one line per event, and a status command that prints the pipeline counts, outbox states, waiting approvals, events without a place, the last error and the cost so far.
 - **Before the graded run:** a full practice-market run, plus a restart test in the middle of it.
 
 ## 16. Repository layout

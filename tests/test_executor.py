@@ -150,16 +150,25 @@ def test_a_step_that_lost_its_lease_saves_nothing(tmp_path):
     assert len(traces(run.database, "lease_lost")) == 1
 
 
-def test_a_model_failure_is_tried_again_and_then_reported(tmp_path):
-    run, model, clock = system(tmp_path, [ModelError(), ModelError(), "not json", "still not", "{}", ModelError(), ModelError()])
+def test_an_unusable_answer_is_tried_again_and_then_reported(tmp_path):
+    run, model, clock = system(tmp_path, [ModelError(), ModelError(), *["not json", "still not", "{}"] * 3])
     run.ingest(REPLY)
     assert run.work() == run.work() == 0 and len(model.seen) == 2  # the model and its backup, and not again at once
     for hour in (1, 2, 3):
         clock.advance_to(clock.at(f"t+{hour}h"))
         assert run.work() == 0
     assert rows(run.database, "SELECT status, attempts FROM events") == [{"status": "failed", "attempts": 3}]
-    assert len(traces(run.database, "will_retry")) == 2 and len(traces(run.database, "failed")) == 1
+    assert len(traces(run.database, "will_retry")) == 3 and [t["tell"] for t in traces(run.database, "failed")] == [True]
     assert rows(run.database, "SELECT * FROM leases") == []
+
+
+def test_a_long_model_outage_loses_no_message(tmp_path):
+    run, _, clock = system(tmp_path, [*[ModelError("HTTP 503")] * 40, nothing()])
+    run.ingest(REPLY)
+    for n in range(20):
+        assert run.work() == 0
+        clock.advance_to(clock.at(f"t+{n + 1}h"))
+    assert run.work() == 1 and not traces(run.database, "failed")
 
 
 def test_the_backup_model_finishes_the_step(tmp_path):

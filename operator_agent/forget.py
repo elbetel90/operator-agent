@@ -7,7 +7,7 @@ import re
 import sqlite3
 
 GONE = "[forgotten]"
-KEPT = ["the person's id with their opt-out, so that we never write to them again",
+KEPT = ["the person's id and a fingerprint of their address with their opt-out, so that we never write to them again",
         "the times, amounts, versions and costs of our own steps and messages, without their text"]
 _KEEP_IN_TRACES = {"trigger", "agent_ref", "context", "usage", "skills_read", "outbox", "kind_of_row", "step", "by", "tell", "guard", "attempt", "kept"}
 
