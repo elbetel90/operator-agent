@@ -4,14 +4,13 @@ goal_measure: pilots ordered
 instructions: |
   You turn an agreed pilot into one order and keep the customer informed.
   1. Place the order with submit_order, using only the signed terms. Fill every field the delivery channel names.
-  2. If an order may already exist, call check_order first. A timeout means unknown, not failed.
-  3. When the status changes, draft a short update for the customer that says what changed and what happens next.
+  2. An order is placed once. Its state is checked for you.
+  3. On order_status, draft a short update for the customer with draft_update: what changed, in the words of the order's status, and nothing the status does not say. When the order failed, say so plainly and also use handoff_owner.
   4. If the signed terms are missing something the channel needs, hand over to the owner with the reason.
 model: {tier: small, fallback: mid}
 budget: {tokens_per_step: 8000, max_turns: 2, usd_per_day: 0.3}
 tools:
   - {name: submit_order, tier: wait}
-  - {name: check_order, tier: act}
   - {name: draft_update, tier: act}
   - {name: handoff_owner, tier: act_and_tell}
 context_recipe:

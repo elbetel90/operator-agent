@@ -37,6 +37,14 @@ people:
           - sign
           - approve
           - approval
+      - id: budget
+        text: We have 20,000 USD for data work this year.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
     reply_after: 8h
     objections:
       - id: results

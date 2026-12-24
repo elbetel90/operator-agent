@@ -53,7 +53,7 @@ def test_a_fit_goes_to_outreach_and_the_first_message_waits_for_the_owner(tmp_pa
     assert stage(w) == {"pellin/rahel": "qualified"} and [a["kind"] for a in w.waiting()] == ["first_message"]
     seen = w.model.seen[1]["prompt"]
     assert "Nine small links to carrier systems" in seen and "Rahel, Head of operations, at Pellin Freight" in seen
-    assert "Not known yet about them" in seen and "budget covers the pilot price" in seen
+    assert "Not known yet, so ask when it fits" in seen and "budget covers the pilot price" in seen
     w.decide()
     assert w.texts() == [HELLO] and stage(w) == {"pellin/rahel": "contacted"}
 

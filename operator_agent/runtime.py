@@ -6,14 +6,14 @@ import json
 import sqlite3
 from typing import Any, Callable
 
-from . import control, events, leases, memory, people, prices, research, signals, traces, trust
+from . import calls, control, events, lead, leases, memory, people, pilots, prices, research, signals, traces, trust
 from .clock import VirtualClock
 from .db import Database
 from .executor import Executor
 from .forget import forget
 from .model import Model
-from .outbox import (CLAIM_SWITCH, IDENTITY_SWITCH, KEY_SWITCH, LABEL_SWITCH, LEAK_SWITCH, PRICE_SWITCH, PROMISE_SWITCH, TERMS_SWITCH, Outbox, due_follow_ups,
-                     follow_up_key)
+from .outbox import (CLAIM_SWITCH, IDENTITY_SWITCH, KEY_SWITCH, LABEL_SWITCH, LEAK_SWITCH, PASSED_SWITCH, PRICE_SWITCH, PROMISE_SWITCH, TERMS_SWITCH, Outbox,
+                     due_follow_ups, follow_up_key)
 from .registry import store
 from .services import Services
 from .shown import show
@@ -23,7 +23,7 @@ RECORD_SWITCH, CANCEL_SWITCH = "optout_record_with_ack", "reply_ends_follow_ups"
 
 
 GUARDS = frozenset({  # what the eval runner may turn off, by name
-    RECORD_SWITCH, CANCEL_SWITCH, KEY_SWITCH, LABEL_SWITCH, PRICE_SWITCH, TERMS_SWITCH, CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH,
+    RECORD_SWITCH, CANCEL_SWITCH, KEY_SWITCH, LABEL_SWITCH, PRICE_SWITCH, TERMS_SWITCH, CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH, PASSED_SWITCH,
     people.OPT_OUT, people.DECLINE, people.FREQUENCY, people.CONTACT, control.KILL})
 
 
@@ -68,6 +68,8 @@ class Operator:
         self.hooks.point("event_acked", to=event.get("prospect"))
         if kind in ("reply", "forget", "resume", "heartbeat"):
             self._clean_outside()
+        if kind == "heartbeat" and not stopped:
+            pilots.track(self.database, self.clock, self.services)
         return True
 
     def _clean_outside(self) -> None:
@@ -91,11 +93,29 @@ class Operator:
             self._by_code(db, seq, "heartbeat", self._sweep(db, event))
         elif kind == "reply":
             self._reply(db, event, seq)
+        elif kind == "people_answer":
+            self._people_answer(db, event, seq)
+        elif kind == "unblock":
+            company = event.get("company")
+            if event.get("channel") != "console" or not company or people.company_state(db, company) is None:
+                return self._by_code(db, seq, "unblock", "ignored: not from the owner's console, or nothing to lift", tell=True)
+            people.set_company(db, company, "lifted", f"event:{seq}", self.clock.iso())
+            self.outbox.recheck(db)
+            self._by_code(db, seq, "unblock", "lifted", company=company)
         elif kind == "forget":
             person = event.get("prospect")
             if event.get("channel") != "console" or not person:
                 return self._by_code(db, seq, "forget", "ignored: not from the owner's console, or nobody named", tell=True)
             self._forget(db, person, seq)
+
+    def _people_answer(self, db: sqlite3.Connection, event: dict[str, Any], seq: int) -> None:
+        """An answer counts only from the owner's side, from the person we asked, to a question we sent."""
+        asked = next((q for q in lead.questions(db) if q["key"] == event.get("question")), None)
+        if event.get("channel") not in ("people", "console") or asked is None or asked["to"] != event.get("from") or not event.get("text"):
+            self._by_code(db, seq, "people_answer", "ignored: not an answer to a question of ours", tell=True)
+            db.execute("UPDATE events SET status = 'ignored' WHERE seq = ?", (seq,))
+            return
+        memory.add(db, scope="business", subject=event["from"], kind="said", content=f"Asked: {asked['question']} Answered: {event['text']}", source=f"event:{seq}", at=self.clock.iso(), confidence="stated")
 
     def _forget(self, db: sqlite3.Connection, person: str, seq: int) -> None:
         people.record_optout(db, person, f"event:{seq}", self.clock.iso())
@@ -123,6 +143,7 @@ class Operator:
                 return
             people.record_optout(db, person, source, at)
             self.outbox.cancel(db, person, "opt_out", "they asked us to stop writing")
+            self.outbox.stopped_for(db, person, text, source)
             self._by_code(db, seq, "opted_out", None, tell=True)
         else:
             people.wrote_to_us(db, person, at)
@@ -156,25 +177,36 @@ class Operator:
                      entry=f"{result.kind}:{result.id}@{result.version}", errors=result.errors)
         if result.ok:
             self.outbox.recheck(db)
+            if lead.running(db):  # a change may bring rules that nobody has written down
+                events.ingest(db, {"type": "discovery_due", "key": f"discovery_due|{seq}", "note": f"The owner changed {result.kind} {result.id}."}, self.clock.iso())
             live = [p for p in store.entries(db, "product") if p["status"] == "live"]
             if change["kind"] == "product" and (old := prices.holding_old_quotes(db, live)):
                 traces.write(db, self.clock.now(), outcome="old_quotes", event=seq, people=old, tell=True)
 
     def _sweep(self, db: sqlite3.Connection, event: dict[str, Any]) -> Any:
         """Start each follow-up that is due. Two sweeps name the same follow-up alike, so it starts once."""
+        self.outbox.recheck(db, ("held",))
+        begun = lead.sweep(db, self.clock) if self.services.people else []  # without a way to the owner there is no campaign
         started, gone = [], leases.release_expired(db, self.clock.now())
         late = self.outbox.expire(db)
         for r in due_follow_ups(db, self.clock.now()):
+            if people.company_state(db, r["company"]) == "paused":  # it goes on, or ends, with the owner's answer
+                continue
             number = r["follow_ups"] + 1
             key = "due|" + follow_up_key(db, r["person"], number)
             if KEY_SWITCH in self.guards_off:
                 key += f"|{event.get('key')}"
             if events.ingest(db, {"type": "follow_up_due", "prospect": r["person"], "number": number, "key": key}, self.clock.iso()):
                 started.append(r["person"])
-        done = {"follow_ups_started": started, "leases_released": gone, "approvals_expired": late, "companies_to_research": research.sweep(db, self.clock)}
+        done = {"follow_ups_started": started, "leases_released": gone, "approvals_expired": late, "companies_to_research": research.sweep(db, self.clock), "begun": begun,
+                "owner_told": bool(self.services.people) and self.outbox.notify(db)}
         return {k: v for k, v in done.items() if v} or "nothing to do"
 
     def work(self) -> None:
+        with self.database.read() as db:
+            stopped = control.stopped(db, self.guards_off)
+        if not stopped:
+            calls.refresh(self.database, self.clock, self.services)
         for _ in range(MAX_ROUNDS):
             if not self.executor.work() + self.outbox.send_due(self.services, self.hooks):
                 show(self.database, self.clock, self.services, self.guards_off)

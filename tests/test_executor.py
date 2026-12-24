@@ -47,7 +47,7 @@ def test_the_step_keeps_proposals_and_a_trace_and_calls_no_service(tmp_path):
     [action] = rows(run.database, "SELECT * FROM actions")
     assert (action["tool"], action["status"], action["person"]) == ("draft_reply", "in_outbox", "acme/ann")
     [trace] = traces(run.database, "done")
-    assert [d["tool"] for d in trace["dropped"]] == ["submit_order", "book_call"]
+    assert [d["tool"] for d in trace["dropped"]] == ["book_call", "submit_order"]
     assert trace["reason"] and trace["trigger"] == {"type": "reply", "key": "r1"}
     assert trace["agent_ref"] == "agent:conversation@1+prospect-facing@1"
     assert rows(run.database, "SELECT * FROM leases") == []

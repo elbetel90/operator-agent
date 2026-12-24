@@ -14,4 +14,6 @@ Ask one topic at a time, and ask the person who knows it. Skip what the rules al
 8. If someone refers us to a colleague, may we write to them?
 9. Who decides while the owner is away?
 
-Record each answer with propose_rule, naming the person who gave it. List what nobody answered in the next owner report.
+10. What should we know about personal data, delivery capacity and start dates?
+
+Each answer comes back to you later as people_answer. Turn it into a rule then, naming the person who gave it. List what nobody answered in the next owner report.

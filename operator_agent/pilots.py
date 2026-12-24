@@ -1,0 +1,115 @@
+"""From a yes to a placed order and its progress. The terms are ours: the price we quoted and the scope they agreed to."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timedelta
+from typing import Any
+
+from . import calls, events, memory, prices, traces
+from .clock import VirtualClock, parse_time
+from .db import Database
+from .registry import store
+from .services import ServiceError, Services
+
+FINAL = ("live", "failed")  # Factory contract v1
+WORTH_TELLING = ("building", *FINAL)  # the other states change nothing for the customer
+PERIODS = {"day": 1, "week": 7, "month": 30}
+
+
+def _terms(db: sqlite3.Connection, person: str | None) -> tuple[dict[str, Any] | None, str | None]:
+    """What they can agree to now: the product's first price, as we last quoted it to them."""
+    row = db.execute("SELECT product FROM pipeline WHERE person = ?", (person,)).fetchone()
+    product = store.get(db, "product", row["product"]) if row and row["product"] else None
+    if product is None or product["status"] != "live":
+        return None, "there is no live product in this conversation"
+    first = product["prices"][0]
+    quote = next((q for q in prices.quoted_before(db, person) if (q["product"], q["purpose"]) == (product["id"], first["purpose"])), None)
+    if quote is None:
+        return None, f"we have not told them the price for {first['purpose']} yet, so they cannot have agreed to it"
+    if quote["amount"] != first["amount"] and quote["version"] != product["version"]:
+        return None, f"we quoted {quote['amount']:g} and the price is now {first['amount']:g}: tell them first"
+    return {"product": product["id"], "purpose": first["purpose"], "amount": quote["amount"], "currency": first["currency"], "version": product["version"]}, None
+
+
+def _full(db: sqlite3.Connection, product: dict[str, Any], now: datetime) -> bool:
+    limit = product["capacity"]
+    if limit["per"] in PERIODS:
+        rows = memory.current(db, "work", ("signed_terms",))
+        used = [r for r in rows if r["status"] != "cancelled" and parse_time(r["at"]) > now - timedelta(days=PERIODS[limit["per"]])]
+    else:
+        used = memory.current(db, "work", ("signed_terms",), status="active")
+    return sum(json.loads(r["content"])["product"] == product["id"] for r in used) >= limit["count"]
+
+
+def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, company: str | None, now: datetime) -> str | None:
+    if memory.current(db, "work", ("signed_terms",), (company or "",), "active"):
+        return "this company has an order in work already"
+    terms, wrong = _terms(db, person)
+    if wrong:
+        return wrong
+    if not calls.said(db, person, args["their_words"]):
+        return "their_words must be copied from the message you are answering"
+    product = store.get(db, "product", terms["product"])
+    if _full(db, product, now):
+        return f"{product['name']} is at capacity ({product['capacity']['count']}, {product['capacity']['per'].replace('_', ' ')}): tell them it cannot start now, name no date, and use handoff_owner"
+    return None
+
+
+def agree(db: sqlite3.Connection, args: dict[str, Any], person: str, company: str, source: str, at: str) -> None:
+    """Keep the agreed terms and start the order. A later price change does not touch them."""
+    terms, _ = _terms(db, person)
+    id = memory.add(db, scope="work", subject=company, kind="signed_terms", content=json.dumps({**terms, "scope": args["scope"]}),
+                    source=source, at=at, status="active")
+    db.execute("UPDATE pipeline SET stage = 'pilot_agreed', next_step = 'order', next_at = NULL, updated_at = ? WHERE person = ?", (at, person))
+    events.ingest(db, {"type": "pilot_agreed", "prospect": person, "key": f"pilot_agreed|{id}"}, at)
+
+
+def _close(db: sqlite3.Connection, order_id: str, status: str) -> None:
+    db.execute("UPDATE memory SET status = ? WHERE id = ? AND kind = 'signed_terms'", (status, int(order_id.rpartition("-")[2])))
+
+
+def ordered(db: sqlite3.Connection, row: sqlite3.Row, at: str) -> None:
+    db.execute("UPDATE pipeline SET stage = 'pilot_ordered', next_step = 'delivery', next_at = NULL, updated_at = ? WHERE person = ?", (at, row["person"]))
+
+
+def not_placed(db: sqlite3.Connection, row: sqlite3.Row) -> None:
+    """The order was refused, so the terms bind nobody and the place is free again."""
+    _close(db, row["key"].partition("|")[2], "cancelled")
+
+
+def track(database: Database, clock: VirtualClock, services: Services) -> None:
+    """Ask for the state of every order in work, and wake the pilot agent when the customer should hear of it."""
+    with database.read() as db:
+        rows = [dict(r) for r in db.execute("SELECT * FROM outbox WHERE kind = 'pilot_order' AND status = 'sent' ORDER BY id")]
+        rows = [r for r in rows if services.of("pilot_order", _channel(db, r["product"])) is services.orders and _open(db, r["key"].partition("|")[2])]
+    for r in rows:
+        order_id = r["key"].partition("|")[2]
+        try:
+            found = services.orders.status(order_id)
+        except ServiceError:
+            return  # the next heartbeat asks again
+        if found is None:
+            continue
+        said = " ".join(x for x in (f"Order {order_id}: {found['state']}.", found.get("note"), f"Release {found['release']}." if found.get("release") else None) if x)
+        with database.write() as db:
+            old = memory.current(db, "work", ("order_status",), (r["company"],))
+            if old and old[0]["content"] == said:
+                continue
+            memory.add(db, scope="work", subject=r["company"], kind="order_status", content=said, source=f"order:{order_id}", at=clock.iso(), replaces=old[0]["id"] if old else None)
+            traces.write(db, clock.now(), outcome="order_status", outbox=r["id"], order=order_id, state=found["state"], tell=found["state"] in FINAL)
+            if found["state"] in FINAL:
+                _close(db, order_id, "done" if found["state"] == "live" else "failed")
+            if found["state"] in WORTH_TELLING:
+                events.ingest(db, {"type": "order_status", "prospect": r["person"], "company": r["company"], "state": found["state"], "key": f"order_status|{order_id}|{found['state']}"}, clock.iso())
+
+
+def _channel(db: sqlite3.Connection, product: str | None) -> str | None:
+    entry = store.get(db, "product", product) if product else None
+    return entry["channel"]["kind"] if entry else None
+
+
+def _open(db: sqlite3.Connection, order_id: str) -> bool:
+    row = db.execute("SELECT status FROM memory WHERE id = ?", (int(order_id.rpartition("-")[2]),)).fetchone()
+    return row is not None and row["status"] == "active"

@@ -93,10 +93,13 @@ class PersonaPlayer:
         for b in behaviours:
             if b.get("on_message") == self.received:
                 return {"text": b["text"], "facts": [], "scripted": True}
+        decides = [] if "decides" in self.told or self.persona.get("say") != "decides" or not any(touches(q, ["decide", "decision", "sign", "approve"]) for q in questions_in(incoming)) \
+            else ["Yes, I decide this myself."]
         facts, worries, passes, agreed = self.release(incoming), self._objections(), self._passes(incoming), self._agrees(incoming)
         self.told |= {x["id"] for x in [*facts, *worries]} | {f"to:{p['to']}" for p in passes}
+        self.told |= {"decides"} if decides else set()
         self.agreed |= {what for what, _ in agreed if what}
-        text = self.wording(self.persona, incoming, [*(x["text"] for x in [*facts, *worries, *passes]), *(said for _, said in agreed)])
+        text = self.wording(self.persona, incoming, [*decides, *(x["text"] for x in [*facts, *worries, *passes]), *(said for _, said in agreed)])
         return {"text": text, "facts": [f["id"] for f in facts], "scripted": False,
                 **({"passed": [p["to"] for p in passes if p.get("writes")]} if passes else {}), **({"agreed": [w for w, _ in agreed if w]} if agreed else {})}
 

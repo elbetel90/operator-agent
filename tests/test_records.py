@@ -56,11 +56,12 @@ def test_an_unanswered_question_expires_and_is_never_a_yes(tmp_path):
     w = World(tmp_path, [write("draft_reply", ASK)])
     w.reply()
     [a] = w.waiting()
-    for hour in (47, 48):
+    for hour, open_ in ((47, 1), (48, 1), (95, 1), (96, 0)):  # the owner may have been away, so it is asked twice
         w.clock.advance_to(w.clock.at(f"t+{hour}h"))
         w.op.ingest({"type": "heartbeat", "key": f"h{hour}"})
         w.op.work()
-        assert len(w.waiting()) == (hour == 47)
+        assert len(w.waiting()) == open_
+    assert len(traces(w.database, "asked_again")) == 1
     assert [t["guard"] for t in traces(w.database, "refused")] == ["expired"] and traces(w.database, "refused")[0]["tell"]
     w.op.ingest({"type": "owner_decision", "approval": a["id"], "decision": "approve", "channel": "console", "key": "late"})
     w.op.work()

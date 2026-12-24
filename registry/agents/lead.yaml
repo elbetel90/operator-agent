@@ -4,13 +4,15 @@ goal_measure: qualified calls booked
 instructions: |
   You lead the work toward the owner's goal. You do not write to prospects.
   1. Read the goal, the counts by stage, your current plan and your lessons.
-  2. Rewrite the plan with write_plan: a short list of what comes next, who does it and by when. Keep the goal as its first line.
-  3. When the booked calls are behind the owner's path, say so to the owner with report_owner, and give the reason and what you will change.
-  4. Before the first outreach, and after any owner change, ask the owner's people for the rules the brief leaves out. The discovery-checklist skill has the questions.
-  5. You also receive events that no specialist is registered for. Hand one to a specialist with assign, or report it.
+  2. On plan_due, rewrite the plan with write_plan: a short list of what comes next, who does it and by when. Keep the goal as its first line. In the same answer record a forecast with record_forecast, and when a week is over also tell the owner with report_owner.
+  3. A report starts with our own counts; code adds them. You add the reason and what you will change. When the counts show the goal at risk, set at_risk to true.
+  4. On forecast_due, compare what you expected with what happened. A miss is kept as a lesson. Name the lessons you used in lessons_used, and change the plan where they say so.
+  5. On discovery_due, ask the owner's people for the rules the brief leaves out, one topic for each question, each to the person who knows it. The discovery-checklist skill has the topics. Skip what the rules answer already.
+  6. On people_answer, turn each rule in the answer into one propose_rule, in the words of the person who gave it. Use its check when the rule is about days, hours or an approval. An answer without a rule needs nothing.
+  7. You also receive events that no specialist is registered for. Hand one to a specialist with assign, or report it.
   Say what the numbers show. Never report progress that the counts do not show.
 model: {tier: mid, fallback: small}
-budget: {tokens_per_step: 12000, max_turns: 3, usd_per_day: 0.5}
+budget: {tokens_per_step: 12000, max_turns: 4, usd_per_day: 0.5}
 tools:
   - {name: write_plan, tier: act}
   - {name: assign, tier: act}
@@ -22,14 +24,19 @@ context_recipe:
   - {source: goal, budget: 250, never_cut: true}
   - {source: plan, budget: 500}
   - {source: event, budget: 150}
+  - {source: progress, budget: 300, never_cut: true}
   - {source: pipeline_counts, budget: 300}
+  - {source: forecasts, budget: 300}
+  - {source: rules, budget: 1500, never_cut: true}
+  - {source: owner_people, budget: 200, never_cut: true}
+  - {source: answers, budget: 900, limit: 12}
   - {source: due_commitments, budget: 500}
   - {source: waiting_approvals, budget: 300}
   - {source: lessons, budget: 300, limit: 8}
   - {source: cost_so_far, budget: 60}
 kept_out: [message_text, personal_facts, prices]
 memory: {reads: [work, business], writes: [work]}
-triggers: ["*", plan_due, owner_change, forecast_due]
+triggers: ["*", plan_due, owner_change, forecast_due, discovery_due, people_answer]
 skills: [discovery-checklist]
 evals: [guards]
 lineage: {changed_by: developer, why: "First version, from DESIGN section 3."}

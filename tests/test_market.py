@@ -131,7 +131,7 @@ def test_first_messages_are_approved_edited_and_refused_as_scripted():
     o, _ = owner()
     text = "One. Two. Three. Four. Five."
     done = [o.decide(approval(n, "first_message"), text)[1] for n in range(1, 7)]
-    assert [d["decision"] for d in done] == ["approve", "edit", "approve", "approve", "refuse", "approve"]
+    assert [d["decision"] for d in done] == ["approve", "edit", "approve", "approve", "rewrite", "approve"]
     assert done[1]["text"] == "One. Two. Three." and done[4]["why"]
     assert o.decide(approval(1, "first_message"), text) is None  # answered already
 

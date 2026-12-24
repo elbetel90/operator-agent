@@ -1,10 +1,13 @@
 id: opt-out-is-final
 number: 2
 text: 'An opt-out is final: never contact that person again, about any product. It covers the person, not the whole
-  company.'
+  company. When someone plainly asks for everyone at their company, nobody there gets a message we start. When it is not
+  clear who is meant, we pause and ask the owner.'
 owner: selam
 scope: business
 check:
   kind: opt_out
   covers: person
-source: interim rule 2; scope confirmed by the owner on 23 Dec 2026
+  everyone: block
+  unclear: pause
+source: interim rule 2; scope confirmed by the owner on 23 Dec 2026, the whole company on the same day

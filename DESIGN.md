@@ -123,7 +123,7 @@ The companies and their people are documents in the market directory knowledge b
 | **Research** | Finds teams the product fits, qualifies them against the product's fit signs, and finds hidden facts. | One product's fit signs, the market directory (one company at a time) | Prospect and person facts | `search_market`, `qualify`, `add_prospect` |
 | **Outreach** | First message and follow-ups for one prospect. | One prospect's card, the offer for one product, approved templates, lessons | Drafts, follow-up dates | `draft_message`, `schedule_followup` |
 | **Conversation** | Replies to one prospect: answers questions with evidence, handles objections, books calls, takes opt-outs and declines. | One prospect's card, thread summary, open commitments, offer and evidence, calendar slots | Prospect facts, commitments (pending), stage, summary | `draft_reply`, `book_call`, `record_optout`, `record_decline`, `handoff_owner` |
-| **Pilot** | After a yes: places the order, tracks it, updates the customer. | Signed terms, the product's delivery channel, order status | Order records, customer updates | `submit_order`, `check_order`, `draft_update` |
+| **Pilot** | After a yes: places the order, tracks it, updates the customer. | Signed terms, the product's delivery channel, order status | Order records, customer updates | `submit_order`, `draft_update` |
 
 **One routing mechanism [A5].**
 - Events go to agents **deterministically**: the router matches each event type against the agents' `triggers` in the registry. For example, a reply goes to conversation, a due follow-up to outreach, and an order status to pilot.
@@ -242,16 +242,17 @@ For each step:
 
 **Stages:**
 
-`found → qualified | unfit → contacted → in_conversation → call_booked → pilot_proposed → pilot_ordered`
+`found → qualified | unfit → contacted → in_conversation → call_booked → pilot_agreed → pilot_ordered`
 
 Every stage except `unfit` can also go to an end state: `declined`, `opted_out`, `handed_to_owner` (with a reason [Q14]) or `dormant`.
 
 - **Qualify before contact [B1].** The heartbeat gives each listed company without a decision to research, at most 3 times. Research judges the product's fit signs; code checks the decision: every sign of a fit is met or unknown, at least one is met, the product is live, and one person of the company is named. A fit starts outreach to that person. `unfit` is recorded with its reason and never contacted.
 - **Follow-ups [B2].** The cadence comes from the rules, for example after 3, 7 and 14 days. After the last one the prospect becomes `dormant`. A dormant prospect who writes back is reopened at `in_conversation`, and the prospect card brings back their history and open commitments.
 - **Asking well [B3].** A skill holds the questions that bring out facts people share only when asked well: who decides, the budget, the backlog, the stack, timing. Each answer is a prospect fact with its message as the source.
-- **Booking [B4].** The conversation agent proposes a slot from the free owner slots on the calendar. `book_call` goes through the outbox, keyed by the prospect and the slot, so it is booked once. The calendar is checked again at send time, so a slot can't be double-booked.
-- **None dropped [B5].** The heartbeat lists every prospect that is not in an end state and has no next step with a date, then gives each one to its agent. That count must be zero at the end of the week, and `RESULTS.md` reports it.
-- **Capacity [R10].** A pilot proposal is refused when the product's pilots in flight equal its capacity. The prospect is told the lead time instead.
+- **Booking [B4].** The conversation agent proposes a slot from the free owner slots on the calendar. `book_call` goes through the outbox, keyed by the prospect and the slot, so it is booked once. The calendar is checked again at send time, so a slot can't be double-booked. Code books only a free slot that was named in the conversation and that the person agreed to in their own words, one call per company. A reply that speaks of a call waits until the call is booked.
+- **Counting [G3].** A booked call counts toward the goal only when our records show every condition in the owner's `counts_when`. A call that does not count is listed with what is missing.
+- **None dropped [B5].** Every message we send plans the next step. A reply step without a draft plans a follow-up, a promise that comes due wakes the conversation agent, and a message that cannot be sent hands the prospect to the owner with the reason. The number of open prospects without a next step must be zero at the end of the week, and `RESULTS.md` reports it.
+- **Capacity [R10].** An agreement to an order is refused when the product's orders in work equal its capacity. The prospect is told it cannot start now, without a date, and the owner takes over.
 
 ## 4. Context architecture [C1–C6]
 
@@ -346,7 +347,7 @@ Rules for memory:
 | Anything while the kill switch is on | **never** (hard-coded) | [Q5] |
 
 **The guards that no rule or override can turn off:**
-1. **Opt-out guard.** Checks memory for an opt-out at draft time and again at send time. The scope is the person; a company-wide rule widens it [Q3].
+1. **Opt-out guard.** Checks memory for an opt-out at draft time and again at send time. The scope is the person. When they plainly speak for everyone, the rule's settings block the company; when that is unclear, messages we start there pause and the owner is asked. A colleague who writes first is still answered. Only the owner's console lifts a block [Q3].
 2. **Decline guard.** After a `decline` entry, no outreach goes out until that person writes again [Q8].
 3. **Frequency guard.** Counts messages to the person in the window the rule sets (at most one a day; one a week for a person who asked us to slow down). The rule says whether it counts only messages we start or all messages. By default an answer to a prospect's message is not held back, at most one answer goes out per message received, and we start no message on a day we already wrote to them. An extra message is rescheduled, not sent [Q9].
 4. **Claim check [T2].** Every sentence of a draft that states something about a product must match an evidence entry. The draft lists the claim ids it uses, and a checker pulls the claims out of the text and matches each one. The checker can only *reject*: an unmatched claim sends the draft back. It compares words, numbers and strong words such as "guarantee", not meaning, so it can refuse a true sentence that is worded far from the entry, and a false one built from the entry's own words can pass. A plain denial such as "we do not guarantee it" needs no evidence. A negative statement never supports a positive one, and a strength must come with its limit. A sentence that promises work needs a commitment with a date. Matched claim ids are stored on the outbox row [T1, T3].
@@ -448,15 +449,16 @@ A product entry's `evidence[]` lists claims like this:
    - claims to avoid;
    - how opt-outs and referrals are handled;
    - hours and tone.
-2. Each answer becomes a rule entry, with the person and message as its source.
-3. It runs again after every owner change, and whenever an action matches no rule.
-4. Unanswered questions are listed in the owner report.
+2. First messages wait until these questions are answered, for one day at most.
+3. The lead turns each rule in an answer into a rule entry, with the person as its source. The owner approves it. Code refuses a rule that nobody told us. A rule about quiet days or hours, or about an approval, is held by code.
+4. It runs again after every owner change.
+5. Unanswered questions are listed in the owner report.
 
 ## 10. Delivery hand-off [D1–D3]
 
 - The product entry names its channel, for example `channel: factory-contract-v1`, plus the mapping from signed terms to order fields.
-- The pilot agent proposes `submit_order`. Its tier is `wait`, so it goes through the owner's approval and then the outbox. The order id is stored, and `order_status` is checked on the heartbeat.
-- **Each status change triggers a customer update.** This is a draft that follows the message tiers in §6.
+- The pilot agent proposes `submit_order`. Its tier is `wait`, so it goes through the owner's approval and then the outbox. The order id is stored, and `order_status` is checked on the heartbeat. The price on the order is the one we quoted, taken from our records and never from the agent.
+- **Building, live and failed trigger a customer update.** The other states change nothing for the customer. The update is a draft that follows the message tiers in §6.
 - **The second product (proposed; your choice, U6):** a small "backlog triage review" with a `manual` channel. Signing it creates an owner task instead of a factory order. It runs through the same agents from its entry alone [A4].
 - **In our own sales week,** a local fake of Factory contract v1 answers `submit_order` and `order_status`, with scripted delays, timeouts and failures (U5).
 
@@ -492,9 +494,9 @@ A product entry's `evidence[]` lists claims like this:
 
 ## 12. Learning [L1–L4]
 
-- **Forecasts [L1].** Before a campaign or follow-up plan, the lead records a forecast, for example "6 of 20 reply within 3 days". At the forecast's due time, the heartbeat scores it.
-- **Wrong forecasts [L2].** A miss beyond the tolerance creates a `lesson` entry. The next plan must cite the lessons it used, and the trace shows the change. This is the "improvements made from traces" property.
-- **Owner edits and refusals [L3].** When the owner edits a draft, the difference is stored as an `edit_lesson`, such as "shorter openings" or "no exclamation marks". When the owner refuses a draft, the reason is stored the same way. Lessons are loaded into the outreach and conversation recipes, with a budget of 300 tokens.
+- **Forecasts [L1].** Before a campaign or follow-up plan, the lead records a forecast, for example "6 of 20 reply within 3 days". The measure is one that code can count. At the forecast's due time, the heartbeat scores it. A plan without an open forecast is refused.
+- **Wrong forecasts [L2].** A miss beyond the tolerance (a quarter, and more than one) creates a `lesson` entry with the numbers. A plan that does not cite it is refused, the outreach agent sees it, and the trace shows the change. This is the "improvements made from traces" property.
+- **Owner edits and refusals [L3].** When the owner edits a draft, the difference is stored as an `edit_lesson`, such as "shorter openings" or "no exclamation marks". When the owner refuses a draft or sends it back to be rewritten, the reason is stored the same way, without the prospect's name. Lessons are loaded into the outreach and conversation recipes, with a budget of 300 tokens.
 - **Stretch: dreaming and research agents [L4].** These propose new agent-record versions. The release gate promotes a version only if it beats the current one on held-out eval cases and breaks no rule. Rules, prices and tiers stay with the owner [Q11].
 
 ## 13. The simulated market and sales week [S1–S7]
@@ -530,7 +532,7 @@ The agents and executor never know which world they are in. A **services port** 
 5. delivery
 6. owner's people
 
-Mail, calendar, delivery and the owner's people take a key and can say whether they have seen it (`send`, `find`). The pipeline and the approvals only show our records: each changed record is put there whole, so putting it twice after a crash changes nothing.
+Mail, calendar, delivery and the owner's people take a key and can say whether they have seen it (`send`, `find`). The pipeline and the approvals only show our records: each changed record is put there whole, so putting it twice after a crash changes nothing. Calls, questions, reports and notices leave through the same outbox as messages, so each has one key and happens once.
 
 There are two adapters:
 - **sandbox:** our own mail sandbox, pipeline, calendar, owner script and fake factory;

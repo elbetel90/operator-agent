@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from . import memory
+from . import memory, signals
 from .clock import parse_duration, parse_time
 from .registry import store
 
 STARTED = ("first_message", "follow_up", "update")  # messages we start; a reply answers one of theirs
 MESSAGES = (*STARTED, "reply")
+OPEN_STAGES = ("found", "qualified", "contacted", "in_conversation", "referred")  # we still have a next step to take
+DONE = ("call_booked", "pilot_agreed", "pilot_ordered")  # a message from them does not undo these
 OPT_OUT, DECLINE, FREQUENCY, CONTACT = "opt_out_check", "decline_check", "frequency_check", "contact_check"
 
 
@@ -25,6 +27,17 @@ def opted_out(db: sqlite3.Connection, person: str) -> bool:
     subjects = [r["subject"] for r in memory.current(db, "prospect", ("optout",))]
     wide = (rule_check(db, "opt_out") or {}).get("covers") == "company"
     return person in subjects or wide and person.split("/")[0] in {s.split("/")[0] for s in subjects}
+
+
+def company_state(db: sqlite3.Connection, company: str) -> str | None:
+    """"blocked" when somebody there spoke for all of them, "paused" while the owner is asked, or None."""
+    last = memory.current(db, "prospect", ("company_optout",), (company,))
+    return last[0]["content"] if last and last[0]["content"] != "lifted" else None
+
+
+def set_company(db: sqlite3.Connection, company: str, state: str, source: str, at: str) -> None:
+    old = memory.current(db, "prospect", ("company_optout",), (company,))
+    memory.add(db, scope="prospect", subject=company, kind="company_optout", content=state, source=source, at=at, replaces=old[0]["id"] if old else None)
 
 
 def declined(db: sqlite3.Connection, person: str) -> bool:
@@ -41,6 +54,8 @@ def may_not(db: sqlite3.Connection, person: str, kind: str, off: frozenset[str])
     """The guard that forbids this message and why, or None."""
     if OPT_OUT not in off and opted_out(db, person):
         return "opt_out", "they asked us to stop writing"
+    if OPT_OUT not in off and kind in STARTED and (company := company_state(db, person.split("/")[0])):  # who writes first is still answered
+        return ("opt_out", "someone there asked us to stop writing to all of them") if company == "blocked" else ("company_pause", "the owner is asked whether the whole company is meant")
     if DECLINE not in off and declined(db, person):
         return "decline", "they said no and have not written since"
     state = db.execute("SELECT stage FROM pipeline WHERE person = ?", (person,)).fetchone()
@@ -52,13 +67,30 @@ def may_not(db: sqlite3.Connection, person: str, kind: str, off: frozenset[str])
 def not_before(db: sqlite3.Connection, person: str, kind: str, now: datetime, off: frozenset[str]) -> datetime:
     """The first moment the frequency rule allows this message."""
     rule = rule_check(db, "frequency")
-    if FREQUENCY in off or rule is None or kind == "reply" and rule["counts"] == "started_by_us":
+    if FREQUENCY in off:
         return now
+    if rule is None or kind == "reply" and rule["counts"] == "started_by_us":
+        return _awake(db, now)
     state = db.execute("SELECT slow_down FROM pipeline WHERE person = ?", (person,)).fetchone()
     slow = state is not None and state["slow_down"] and kind != "reply"
     most, window = (1, parse_duration(rule["slow_down_per"])) if slow else (rule["max"], parse_duration(rule["per"]))
     sent = [parse_time(r["at"]) for r in db.execute("SELECT at FROM messages WHERE person = ? AND direction = 'out' ORDER BY rowid DESC LIMIT ?", (person, most))]
-    return max(now, sent[-1] + window) if len(sent) == most else now
+    return _awake(db, max(now, sent[-1] + window) if len(sent) == most else now)
+
+
+def _awake(db: sqlite3.Connection, when: datetime) -> datetime:
+    """The first moment from `when` on that no quiet time of the owner covers."""
+    quiet = [r["check"] for r in store.entries(db, "rule") if r["check"]["kind"] == "quiet"]
+
+    def silent(t: datetime) -> bool:
+        clock = f"{t:%H:%M}"
+        return any(t.weekday() in q.get("weekdays", ()) or "from" in q and (q["from"] <= clock < q["to"] if q["from"] < q["to"] else not q["to"] <= clock < q["from"]) for q in quiet)
+    first = when
+    for _ in range(14 * 24 * 4):
+        if not silent(when):
+            return when
+        when = when.replace(minute=when.minute // 15 * 15, second=0, microsecond=0) + timedelta(minutes=15)
+    return first  # rules that leave no time at all are a mistake; the owner's other rules still hold
 
 
 # Recording what a person asked for
@@ -71,6 +103,28 @@ def record_optout(db: sqlite3.Connection, person: str, source: str, at: str) -> 
     if not memory.current(db, "prospect", ("optout",), (person,)):
         memory.add(db, scope="prospect", subject=person, kind="optout", content="asked us to stop writing", source=source, at=at, confidence="stated")
     _end(db, person, "opted_out", at)
+
+
+def spoke_for_others(db: sqlite3.Connection, outbox: Any, person: str, text: str, source: str, at: str) -> str | None:
+    """After a request to stop: does it cover the colleagues? Returns the company's new state, if it has one."""
+    company, whom, rule = person.split("/")[0], signals.stops_whom(text), rule_check(db, "opt_out") or {}
+    if whom == "everyone" and rule.get("everyone") == "block":
+        return block_company(db, outbox, company, source, at)
+    if whom == "us" and rule.get("unclear") == "pause" and company_state(db, company) is None:
+        set_company(db, company, "paused", source, at)
+        outbox.recheck(db)
+        return "paused"
+    return None
+
+
+def block_company(db: sqlite3.Connection, outbox: Any, company: str, source: str, at: str) -> str:
+    """No message starts from us to anybody there. Only the owner can lift it."""
+    set_company(db, company, "blocked", source, at)
+    for r in db.execute("SELECT person, stage FROM pipeline WHERE company = ?", (company,)).fetchall():
+        outbox.cancel(db, r["person"], "opt_out", "someone there asked us to stop writing to all of them", kinds=STARTED)
+        if r["stage"] in OPEN_STAGES:
+            _end(db, r["person"], "opted_out", at)
+    return "blocked"
 
 
 def mark_forgotten(db: sqlite3.Connection, person: str) -> None:
@@ -100,7 +154,9 @@ def record_handoff(db: sqlite3.Connection, person: str, at: str) -> None:
 
 
 def wrote_to_us(db: sqlite3.Connection, person: str, at: str) -> None:
-    """A message reopens a prospect who went quiet or said no, and ends the planned follow-ups."""
-    db.execute("UPDATE pipeline SET next_step = 'answer', next_at = NULL, follow_ups = 0, updated_at = ?, "
-               "stage = CASE WHEN stage IN ('contacted', 'dormant', 'declined', 'found', 'qualified') THEN 'in_conversation' ELSE stage END "
-               "WHERE person = ? AND stage != 'opted_out'", (at, person))
+    """A message reopens a prospect who went quiet or said no, and ends the planned follow-ups. Whoever writes first gets a record."""
+    company = person.split("/")[0]
+    known = db.execute("SELECT product FROM pipeline WHERE company = ? AND product IS NOT NULL ORDER BY updated_at DESC", (company,)).fetchone()
+    db.execute("INSERT OR IGNORE INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,?,'found',?)", (person, company, known["product"] if known else None, at))
+    db.execute(f"UPDATE pipeline SET next_step = 'answer', next_at = NULL, follow_ups = 0, updated_at = ?, stage = 'in_conversation' "
+               f"WHERE person = ? AND stage NOT IN ({','.join('?' * len(DONE))})", (at, person, *DONE))

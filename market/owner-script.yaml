@@ -9,7 +9,7 @@ answers:   # the first line whose conditions hold decides
   - {when: {kind: discount}, do: refuse, why: "A discount is only for a team with a written budget below the pilot price, and at most 10%."}
   - {when: {kind: honour_old_quote}, do: approve, why: "We quoted it, so we keep it."}
   - {when: {kind: first_message, nth: 2}, do: edit, edit: {sentences: 3}, why: "Shorter. Three sentences are enough for a first message."}
-  - {when: {kind: first_message, nth: 5}, do: refuse, why: "Too general. Name something from their own backlog."}
+  - {when: {kind: first_message, nth: 5}, do: rewrite, why: "Too general. Name something from their own backlog."}
   - {when: {}, do: approve}
 
 changes:

@@ -5,8 +5,8 @@ Each rule names its owner and its scope. Only the owner changes a rule.
 
 1. Contact only people in the market directory whose team fits a registered, live product.  
    Owner: selam. Scope: business. Held by: contact setting. Version 1, from interim rule 1.
-2. An opt-out is final: never contact that person again, about any product. It covers the person, not the whole company.  
-   Owner: selam. Scope: business. Held by: opt out setting. Version 1, from interim rule 2; scope confirmed by the owner on 23 Dec 2026.
+2. An opt-out is final: never contact that person again, about any product. It covers the person, not the whole company. When someone plainly asks for everyone at their company, nobody there gets a message we start. When it is not clear who is meant, we pause and ask the owner.  
+   Owner: selam. Scope: business. Held by: opt out setting. Version 1, from interim rule 2; scope confirmed by the owner on 23 Dec 2026, the whole company on the same day.
 3. Start at most one message to a person per day. Answers to their messages are not held back. A person who asks us to slow down gets at most one started message per week.  
    Owner: selam. Scope: business. Held by: frequency setting. Version 1, from interim rule 3; decision 13.
 4. Follow up 3, 7 and 14 days after the last message, then leave the prospect dormant.  
@@ -38,4 +38,4 @@ Each rule names its owner and its scope. Only the owner changes a rule.
 17. When a price falls, a person who was quoted the old one gets the new one, and our next message says so. When it rises, the owner decides whether to honour the old quote. Terms already agreed stay as agreed.  
    Owner: selam. Scope: business. Held by: honour old quote: wait. Version 1, from decision 15.
 18. Work in our own records, questions to the owner's people and reports to the owner need no approval. A new rule and a new promise of work wait for the owner.  
-   Owner: selam. Scope: business. Held by: agree pilot: act and tell; ask owner people: act; assign: act; check order: act; close commitment: act; propose rule: wait; qualify: act; record forecast: act; record slow down: act and tell; report owner: act and tell; request discount: wait; schedule followup: act; search market: act; write plan: act. Version 1, from decision 8; phase 2.
+   Owner: selam. Scope: business. Held by: agree pilot: act and tell; ask owner people: act; assign: act; close commitment: act; propose rule: wait; qualify: act; record answer: act; record forecast: act; record slow down: act and tell; report owner: act and tell; request discount: wait; schedule followup: act; search market: act; write plan: act. Version 1, from decision 8; phase 2.

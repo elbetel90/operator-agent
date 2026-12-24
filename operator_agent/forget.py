@@ -32,15 +32,18 @@ def forget(db: sqlite3.Connection, person: str, at: str) -> list[str]:
             db.execute("UPDATE traces SET body = ? WHERE id = ?", (json.dumps({k: v for k, v in body.items() if k in _KEEP_IN_TRACES}), t["id"]))
     db.execute("UPDATE memory SET content = '', forgotten_at = ? WHERE subject = ? AND kind != 'optout'", (at, person))
     for s in steps:  # what this person told us about their company
-        db.execute("UPDATE memory SET content = '', forgotten_at = ? WHERE source = ? AND scope = 'prospect' AND kind != 'optout'", (at, s))
-    for r in db.execute("SELECT id, content FROM memory WHERE subject = ? AND scope = 'prospect'", (company,)).fetchall():
+        db.execute("UPDATE memory SET content = '', forgotten_at = ? WHERE source = ? AND scope = 'prospect' AND kind NOT IN ('optout', 'company_optout')", (at, s))
+    for r in db.execute("SELECT id, content FROM memory WHERE subject = ? AND scope = 'prospect' AND kind != 'company_optout'", (company,)).fetchall():
         if _names(r["content"], names):  # a fact about the company that names them
             db.execute("UPDATE memory SET content = '', forgotten_at = ? WHERE id = ?", (at, r["id"]))
     db.execute("UPDATE messages SET text = ? WHERE person = ?", (GONE, person))
+    for r in db.execute("SELECT id, text FROM outbox WHERE kind IN ('notice', 'report', 'call')").fetchall():
+        if _names(r["text"], names):
+            db.execute("UPDATE outbox SET text = ? WHERE id = ?", (GONE, r["id"]))
     for seq in events:
         body = json.loads(db.execute("SELECT body FROM events WHERE seq = ?", (seq,)).fetchone()["body"])
         db.execute("UPDATE events SET body = ? WHERE seq = ?", (json.dumps({k: body[k] for k in ("type", "at", "prospect", "origin", "outbox") if k in body}), seq))
-    db.execute("UPDATE outbox SET text = ?, body = '{}' WHERE person = ? AND kind != 'pilot_order'", (GONE, person))
+    db.execute("UPDATE outbox SET text = ?, body = '{}' WHERE person = ? AND kind NOT IN ('pilot_order', 'call')", (GONE, person))
     db.execute("UPDATE approvals SET why = NULL, quoted = NULL, note = NULL WHERE person = ?", (person,))
     db.execute(f"UPDATE actions SET args = '{{}}' WHERE person = ? OR event IN ({','.join('?' * len(events))})", (person, *events))
     if row:

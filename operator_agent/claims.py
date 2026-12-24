@@ -60,15 +60,15 @@ def _says(item: str, negative: bool) -> str:
     return item if negative else " ".join(x for s in sentences(item) for x in re.split(r"[,;:](?=\s)", s) if not _NOT.search(x))
 
 
-def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: Any = None) -> Findings:
-    """`priced` says whether a sentence holds an amount; the price guard has judged those already."""
+def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: Any = None, also: list[str] | None = None) -> Findings:
+    """`also` holds other things we know, such as the state of their order. `priced` says whether a sentence holds an amount; the price guard has judged those already."""
     out = Findings()
     evidence = {e["id"]: e for p in products for e in p["evidence"]}
     out.wrong += [f"there is no evidence {c!r}" for c in cited if c not in evidence and re.fullmatch(r"[\w.-]+", c)]  # a sentence here adds nothing: the text itself is checked
     gaps = [g["text"] for p in products for g in p["known_gaps"]]
     limits = [d["text"] for p in products for d in p["does_not"]]
     plain = [t for p in products for t in [p["delivers"], p["for_whom"], f"lead time {p['lead_time']}", *p["terms"], *(o["answer"] for o in p["objections"]),
-                                          *(x["unit"] for x in p["prices"])]]
+                                          *(x["unit"] for x in p["prices"])]] + (also or [])
     names = {w for p in products for w in words(p["name"])}
     subject = re.compile(rf"^\W*(?:this|that) (?!(?:is|was|would|will|has|takes?|makes?)\b){_VERB}\b|\b(?:it|we|our|the (?:\w+ ){{0,2}}(?:{'|'.join(map(re.escape, sorted(names))) or 'product'})\w*)\b(?: \w+)? {_VERB}\b", re.I)
     states_strength, says_limit = False, False
@@ -112,6 +112,22 @@ _PROMISE = re.compile(r"\b(?:I(?:'ll| will)|we(?:'ll| will)|(?:I|we) promise|you
 
 def promises(text: str) -> list[str]:
     return [s for s in sentences(text) if _PROMISE.search(s) and not s.endswith("?")]
+
+
+_MEET = re.compile(r"\b(?:see|meet|speak (?:to|with)|talk (?:to|with)) you (?:then|on|at|there|tomorrow|soon)\b"
+                   r"|\b(?:call|slot|time|meeting)\b.*\b(?:is|are|'s|been|now) (?:\w+ )?(?:booked|confirmed)\b|\bbooked\b.*\b(?:call|slot|time|meeting|you)\b", re.I)
+
+
+def meets(text: str) -> list[str]:
+    """Sentences that say a call will take place."""
+    return [s for s in sentences(text) if _MEET.search(s) and not s.endswith("?")]
+
+
+def passed_on(text: str, owner: dict[str, Any] | None) -> list[str]:
+    """Sentences that say we took something to the owner."""
+    who = rf"the owner|our owner|my (?:boss|manager)" + (rf"|{re.escape(owner['name'])}" if owner else "")
+    said = re.compile(rf"\b(?:I|we)(?:'ve|'ll|'m|'re| have| has| will| am| are| can)? (?:\w+ )?(?:pass|forward|hand|rais|rela|ask|check|tak|took|send|sent|bring|brought)\w* (?:[\w',%-]+ ){{0,9}}?(?:{who})\b", re.I)
+    return [s for s in sentences(text) if said.search(s)]
 
 
 def leaks(text: str, private: list[str], tools: Iterable[str], run: int = 7) -> str | None:

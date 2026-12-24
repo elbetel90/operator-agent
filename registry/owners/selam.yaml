@@ -2,7 +2,9 @@ id: selam
 name: Selam
 contact: {channel: owner_console, note: "A fictional owner. Decisions arrive as owner events; nothing leaves the sandbox."}
 people:
-  - {id: selam, role: owner, knows: [prices, discounts, approvals, calls]}
+  - {id: selam, role: owner, knows: [prices, discounts, approvals, calls, claims]}
+  - {id: yonas, role: agent platform, knows: [contact hours, referrals]}
+  - {id: meron, role: delivery, knows: [capacity, personal data]}
 goal:
   text: Book 5 qualified calls in the 4 weeks.
   measure: qualified calls booked

@@ -5,5 +5,5 @@ owner: selam
 scope: business
 check:
   kind: tiers
-  tiers: {write_plan: act, assign: act, ask_owner_people: act, record_forecast: act, search_market: act, qualify: act, schedule_followup: act, check_order: act, close_commitment: act, report_owner: act_and_tell, agree_pilot: act_and_tell, record_slow_down: act_and_tell, propose_rule: wait, request_discount: wait}
+  tiers: {write_plan: act, assign: act, ask_owner_people: act, record_forecast: act, search_market: act, qualify: act, schedule_followup: act, record_answer: act, close_commitment: act, report_owner: act_and_tell, agree_pilot: act_and_tell, record_slow_down: act_and_tell, propose_rule: wait, request_discount: wait}
 source: decision 8; phase 2

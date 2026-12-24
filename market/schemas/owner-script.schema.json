@@ -72,7 +72,8 @@
             "enum": [
               "approve",
               "refuse",
-              "edit"
+              "edit",
+              "rewrite"
             ]
           },
           "why": {

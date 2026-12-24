@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable
 
-from . import memory, prices, research
+from . import calls, lead, memory, prices, research
 from .clock import parse_time
 from .model import estimate_tokens
 from .registry import store
@@ -51,12 +51,12 @@ class Section:
                 "left_out": self.left_out, "over_budget": self.tokens > self.budget}
 
 
-FILLED = ("pilot.id", "prospect.company")  # order fields the outbox fills from our own records
+FILLED = ("pilot.id", "prospect.company", "product.name")  # order fields the outbox fills from our own records
 
 
 def _event(s: Scope) -> list[Item]:
     # Only fields we set ourselves. The words of a message appear in `thread`, marked as untrusted.
-    known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because", "owner_said", "warning") if s.event.get(k) is not None}
+    known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because", "owner_said", "warning", "note", "state") if s.event.get(k) is not None}
     return [Item(json.dumps(known), "event")]
 
 
@@ -125,9 +125,12 @@ def _prospect_card(s: Scope) -> list[Item]:
     row = s.db.execute("SELECT * FROM pipeline WHERE person = ?", (s.person,)).fetchone()
     if row:
         out.append(Item(f"{s.person}: stage {row['stage']}, product {row['product']}", f"pipeline:{s.person}"))
-    decided = research.decision(s.db, s.company)
-    if decided and decided["fit"] and (unknown := [f["text"] for p in s.products if p["id"] == decided["product"] for f in p["fit_signs"] if f["id"] in decided["signs_unknown"]]):
-        out.append(Item("Not known yet about them: " + " ".join(unknown), f"qualification:{s.company}"))
+    decided, told = research.decision(s.db, s.company), calls.answers(s.db, s.person, s.company)
+    signs = {f["id"]: f["text"] for p in s.products if decided and p["id"] == decided["product"] for f in p["fit_signs"]} | {"decides": "This person decides."}
+    if told:
+        out.append(Item("They told us: " + " ".join(f"({a}) {signs.get(a, a)} {'Yes.' if yes else 'No.'}" for a, yes in told.items()), f"answers:{s.company}"))
+    if decided and decided["fit"] and (unknown := [f"({i}) {signs[i]}" for i in [*decided["signs_unknown"], "decides"] if i in signs and i not in told]):
+        out.append(Item("Not known yet, so ask when it fits: " + " ".join(unknown), f"qualification:{s.company}"))
     rows = memory.current(s.db, "prospect", ("fact", "preference"), tuple(x for x in (s.person, s.company) if x))
     rows.sort(key=lambda r: r["subject"] != s.person)  # the person first, then the company
     return out + [Item(f"{r['subject']}: {r['content']} ({r['confidence'] or 'stated'}, {r['at'][:10]})", f"memory:{r['id']}") for r in rows]
@@ -175,6 +178,19 @@ def _commitments(s: Scope) -> list[Item]:
     return [Item(f"We promised {r['subject']}: {r['content']} (due {r['due_at']})", f"memory:{r['id']}") for r in rows]
 
 
+def _calendar(s: Scope) -> list[Item]:
+    return [Item(f"{calls.say(x)} ({x})", "calendar") for x in calls.free(s.db, s.now)]
+
+
+def _progress(s: Scope) -> list[Item]:
+    p = lead.progress(s.db, s.now)
+    return [Item(lead.in_words(p), "progress")] if p else []
+
+
+def _answers(s: Scope) -> list[Item]:
+    return [Item(f"We asked {q['to']}: {q['question']} " + (f"They said: {q['answer']}" if q["answer"] else "No answer yet."), q["key"]) for q in reversed(lead.questions(s.db))]
+
+
 def _signed_terms(s: Scope) -> list[Item]:
     rows = memory.current(s.db, "work", ("signed_terms",), (s.company or "",))
     return [Item(r["content"], f"memory:{r['id']}") for r in rows]
@@ -195,7 +211,8 @@ READERS: dict[str, Callable[[Scope], list[Item]]] = {
     "cost_so_far": _cost, "fit_signs": _fit_signs, "company": _company, "prospect_card": _prospect_card, "offer": _offer,
     "templates": _remembered("business", "template"), "rules": _rules, "voice": _voice,
     "edit_lessons": _remembered("work", "edit_lesson"), "thread": _thread, "commitments": _commitments,
-    "calendar": _remembered("business", "free_slot"), "signed_terms": _signed_terms, "channel": _channel,
+    "calendar": _calendar, "progress": _progress, "answers": _answers,
+    "owner_people": lambda s: [Item(*x) for x in lead.shown_people(s.db)], "forecasts": lambda s: [Item(*x) for x in lead.shown_forecasts(s.db)], "signed_terms": _signed_terms, "channel": _channel,
     "order_status": _order_status,
 }
 
