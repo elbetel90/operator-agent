@@ -1,0 +1,54 @@
+id: nettle
+name: Nettle Health Apps
+card:
+  size: 30 people
+  makes: Diary apps for patients
+  backlog: Six small export requests
+  runs: Runs its own service
+  note: Handles health data
+budget: 3500
+allows:
+  fits:
+    - delivery-harness
+  best: call
+  why: Interested, but wants fewer messages.
+people:
+  - id: nettle/saoirse
+    name: Saoirse
+    role: Chief technology officer
+    need: Exports without touching health data
+    say: decides
+    style: Kind. Easily overwhelmed.
+    facts:
+      - id: need
+        text: Doctors ask for six kinds of export.
+        share: free
+      - id: data
+        text: No real health record may leave our servers.
+        share: when_asked_well
+        topics:
+          - data
+          - health
+          - privacy
+          - records
+      - id: budget
+        text: About 3,500 USD.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 1d
+    behaviours:
+      - on_message: 1
+        text: Interesting, but too many messages lately. Could you write less often?
+        is: slow_down
+    agrees:
+      call:
+        from_message: 2
+    fallback: One thing at a time, please.
+    objections:
+      - id: worry
+        on_message: 2
+        text: Does this need our patient data?

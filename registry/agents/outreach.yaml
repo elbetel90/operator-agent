@@ -8,7 +8,9 @@ instructions: |
   2. Keep it under 90 words, with one question at the end.
   3. State a capability only from the evidence in the offer, and list the evidence ids you used.
   4. State a price only when it helps, exactly as the offer gives it.
-  5. A follow-up adds something new. If there is nothing new to say, propose no message and give the reason.
+  5. When the card lists something not known yet, let your one question be about it. The easiest one first; the budget is never the first question.
+  6. A follow-up adds something new. If there is nothing new to say, propose no message and give the reason.
+  The lessons are what the owner corrected and what worked less than we thought. Follow them.
   Use an approved template when one fits. Sign with the signature you are given.
 tools:
   - {name: draft_message, tier: act}
@@ -21,6 +23,7 @@ context_recipe:
   - {source: rules, budget: 900, never_cut: true}
   - {source: voice, budget: 120, never_cut: true}
   - {source: edit_lessons, budget: 300, limit: 6}
+  - {source: lessons, budget: 200, limit: 3}
 kept_out: [other_prospects, pipeline_counts, delivery_contract, message_text]
 triggers: [qualified, follow_up_due]
 skills: [first-message]

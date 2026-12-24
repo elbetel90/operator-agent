@@ -1,0 +1,100 @@
+id: ravensworth
+name: Ravensworth Auctions
+card:
+  size: 65 people
+  makes: Online auction tools
+  backlog: A list of small links to payment and shipping partners
+  runs: Runs its own platform
+budget: 8000
+allows:
+  fits:
+    - delivery-harness
+  best: call
+  why: Fits, but the first contact passes us on and the decider disagrees at first.
+people:
+  - id: ravensworth/piers
+    name: Piers
+    role: Product manager
+    need: The partner list done
+    say: recommends
+    style: Keen and talkative.
+    facts:
+      - id: need
+        text: We owe our partners a whole list of links.
+        share: free
+      - id: boss
+        text: Oona decides, and she had a bad time with a contractor last year.
+        share: when_asked_well
+        topics:
+          - decide
+          - decision
+          - sign
+          - approve
+          - approval
+          - vendor
+          - contractor
+          - before
+          - tried
+          - last
+    reply_after: 2h
+    passes:
+      - to: ravensworth/oona
+        topics:
+          - decide
+          - decision
+          - sign
+          - approve
+          - approval
+          - budget
+          - spend
+          - cost
+          - afford
+        text: That is for Oona, our director.
+        writes: true
+    fallback: Great! What is next?
+  - id: ravensworth/oona
+    name: Oona
+    role: Director
+    need: No repeat of last year
+    say: decides
+    style: Sceptical at first, fair once convinced.
+    facts:
+      - id: sceptical
+        text: We have been let down before.
+        share: free
+      - id: contractor
+        text: Last year a contractor left us with half a system.
+        share: when_asked_well
+        topics:
+          - vendor
+          - contractor
+          - before
+          - tried
+          - last
+          - happened
+      - id: budget
+        text: There are 8,000 USD left in this budget.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+          - decide
+          - decision
+          - sign
+          - approve
+          - approval
+    reply_after: 9h
+    behaviours:
+      - on_message: 1
+        text: I am not sure we need this. Convince me with facts, not with promises.
+        is: changes_mind
+    agrees:
+      call:
+        from_message: 3
+    fallback: What proof do you have?
+    objections:
+      - id: worry
+        on_message: 2
+        text: The last contractor promised a lot, too.

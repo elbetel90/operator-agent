@@ -1,0 +1,46 @@
+id: quillbury
+name: Quillbury Press
+card:
+  size: 38 people
+  makes: A web shop and tools for a book publisher
+  backlog: Over 200 mixed items, from typos to a new shop
+  budget: 1,500 USD
+  decides: Edda (operations manager)
+budget: 1500
+allows:
+  fits:
+    - backlog-triage-review
+  best: call
+  why: The backlog is too mixed to pick a first change, and the budget covers a review only.
+people:
+  - id: quillbury/edda
+    name: Edda
+    role: Operations manager
+    need: To know where to begin
+    say: decides
+    style: Worried and honest.
+    facts:
+      - id: need
+        text: We have more than 200 items and no idea where to begin.
+        share: free
+      - id: list
+        text: I can export the whole list for you today.
+        share: when_asked_well
+        topics:
+          - list
+          - share
+          - export
+          - backlog
+    reply_after: 4h
+    objections:
+      - id: example
+        on_message: 2
+        text: Can you show an example?
+    agrees:
+      call:
+        from_message: 2
+      pilot:
+        from_message: 3
+        up_to: 500
+        text: Yes, please sort our list.
+    fallback: I am not sure what that means for us.

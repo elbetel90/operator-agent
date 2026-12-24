@@ -106,6 +106,20 @@
                         "person",
                         "company"
                      ]
+                  },
+                  "everyone": {
+                     "enum": [
+                        "block",
+                        "person"
+                     ],
+                     "description": "when they plainly speak for the whole company"
+                  },
+                  "unclear": {
+                     "enum": [
+                        "pause",
+                        "person"
+                     ],
+                     "description": "when they say `us` and nothing more: pause means the owner is asked"
                   }
                }
             },
@@ -176,6 +190,54 @@
                         "kill_switch"
                      ]
                   }
+               }
+            },
+            {
+               "additionalProperties": false,
+               "anyOf": [
+                  {
+                     "required": [
+                        "weekdays"
+                     ]
+                  },
+                  {
+                     "required": [
+                        "from",
+                        "to"
+                     ]
+                  }
+               ],
+               "properties": {
+                  "kind": {
+                     "const": "quiet"
+                  },
+                  "weekdays": {
+                     "type": "array",
+                     "minItems": 1,
+                     "maxItems": 6,
+                     "uniqueItems": true,
+                     "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 6
+                     }
+                  },
+                  "from": {
+                     "type": "string",
+                     "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                  },
+                  "to": {
+                     "type": "string",
+                     "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                  }
+               },
+               "dependentRequired": {
+                  "from": [
+                     "to"
+                  ],
+                  "to": [
+                     "from"
+                  ]
                }
             }
          ]

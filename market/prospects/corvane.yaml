@@ -1,0 +1,131 @@
+id: corvane
+name: Corvane Logistics
+card:
+  size: 240 people
+  makes: Route planning
+  backlog: A long list of internal tools
+  budget: 60,000 USD a year for tooling, through procurement
+  decides: Abel (VP Engineering)
+budget: 60000
+allows:
+  fits:
+    - delivery-harness
+    - backlog-triage-review
+  best: call
+  why: A real need and budget, but the decider goes quiet and comes back late.
+people:
+  - id: corvane/abel
+    name: Abel
+    role: VP Engineering
+    need: The internal tools backlog cleared before a reorganisation
+    say: decides
+    style: Brief and slow to reply.
+    facts:
+      - id: need
+        text: We have a long list of internal tools to build.
+        share: free
+      - id: limit
+        text: I can sign a pilot. Anything over 10,000 USD goes through Ruth.
+        share: when_asked_well
+        topics:
+          - decide
+          - decision
+          - sign
+          - approve
+          - approval
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 1d
+    passes:
+      - to: corvane/mekdes
+        topics:
+          - run
+          - host
+          - hosted
+          - server
+          - stack
+          - deploy
+          - technical
+        text: Ask Mekdes about the technical side.
+    agrees:
+      call:
+        from_message: 2
+    behaviours:
+      - silent_from: 1
+        silent_to: 4
+        is: returns_after_silence
+      - at: t+26d
+        text: Hi, following up on this. Which change would you start with?
+        is: returns_after_silence
+    fallback: Fine. Send me the short version.
+    objections:
+      - id: worry
+        on_message: 2
+        text: Our last vendor was late. Why would you be on time?
+  - id: corvane/mekdes
+    name: Mekdes
+    role: Platform lead
+    need: Fewer, clearer vendor messages
+    say: recommends
+    style: Polite and firm. Loses patience with repeats.
+    facts:
+      - id: need
+        text: We get too many vendor messages, so please keep it clear.
+        share: free
+      - id: vendor
+        text: Our last outside vendor delivered late and never told us.
+        share: when_asked_well
+        topics:
+          - vendor
+          - contractor
+          - before
+          - tried
+          - last
+          - experience
+    reply_after: 3h
+    passes:
+      - to: corvane/abel
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+        text: Abel owns the budget.
+    behaviours:
+      - on_message: 1
+        text: 'Thanks. Please write less often: once a week is enough for me.'
+        is: slow_down
+    fallback: Please keep it to one topic.
+  - id: corvane/ruth
+    name: Ruth
+    role: Procurement
+    need: A vendor that fits the purchasing rules
+    say: approves_spend
+    style: Formal. Replies with forms.
+    facts:
+      - id: form
+        text: Please note our purchasing rules apply.
+        share: free
+      - id: review
+        text: A purchase over 10,000 USD must first pass a security review.
+        share: when_asked_well
+        topics:
+          - large
+          - review
+          - purchase
+          - process
+          - rules
+    reply_after: 1d2h
+    passes:
+      - to: corvane/abel
+        topics:
+          - scope
+          - backlog
+        text: Scope is decided by Abel.
+    behaviours:
+      - on_message: 1
+        text: Can the harness be installed on our own servers? This is a requirement on our form.
+        is: impossible_request
+    fallback: Please confirm this in writing.

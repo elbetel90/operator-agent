@@ -1,0 +1,104 @@
+id: copperline
+name: Copperline Rail
+card:
+  size: 130 people
+  makes: Timetable tools for regional railways
+  backlog: Fifteen small data feeds
+  runs: Hosts its own services
+  decides: Selby (head of data)
+budget: 20000
+allows:
+  fits:
+    - delivery-harness
+  best: call
+  why: Fits, with three people who share the decision.
+people:
+  - id: copperline/selby
+    name: Selby
+    role: Head of data
+    need: Data feeds that arrive on time
+    say: decides
+    style: Precise. Checks every number.
+    facts:
+      - id: need
+        text: Fifteen feeds are waiting and each one is small.
+        share: free
+      - id: board
+        text: Our board sees the plan on the last Thursday of the month.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+          - decide
+          - decision
+          - sign
+          - approve
+          - approval
+      - id: budget
+        text: We have 20,000 USD for data work this year.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 8h
+    objections:
+      - id: results
+        on_message: 2
+        text: What was your weakest result so far?
+    passes:
+      - to: copperline/noor
+        topics:
+          - backlog
+          - list
+          - change
+          - integration
+          - item
+        text: Noor knows the feeds in detail.
+        writes: true
+    agrees:
+      call:
+        from_message: 3
+    fallback: Where does that number come from?
+  - id: copperline/noor
+    name: Noor
+    role: Data engineer
+    need: Fewer night calls
+    say: recommends
+    style: Technical and friendly.
+    facts:
+      - id: role
+        text: I look after the feeds.
+        share: free
+      - id: feeds
+        text: Each feed takes a file and answers a request. Nothing shares a database.
+        share: when_asked_well
+        topics:
+          - backlog
+          - list
+          - change
+          - integration
+          - item
+          - run
+          - host
+          - hosted
+          - server
+          - stack
+          - deploy
+    reply_after: 2h
+    fallback: Which feed do you mean?
+  - id: copperline/petra
+    name: Petra
+    role: Finance lead
+    need: No surprises in the invoice
+    say: approves_spend
+    style: Dry and exact.
+    facts:
+      - id: invoice
+        text: We pay on delivery only.
+        share: free
+    reply_after: 1d

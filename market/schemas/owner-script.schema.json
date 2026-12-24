@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What the simulated owner and the owner's people do, and when",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "answers_after",
+    "answers",
+    "changes",
+    "people",
+    "calendar",
+    "factory"
+  ],
+  "properties": {
+    "answers_after": {
+      "type": "string"
+    },
+    "away": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "answers": {
+      "description": "The first line whose conditions hold decides. The last one must hold always.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "when",
+          "do"
+        ],
+        "properties": {
+          "when": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "company": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "percent_up_to": {
+                "type": "number"
+              },
+              "nth": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "do": {
+            "enum": [
+              "approve",
+              "refuse",
+              "edit",
+              "rewrite"
+            ]
+          },
+          "why": {
+            "type": "string"
+          },
+          "edit": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sentences": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "replace": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "do": {
+              "const": "edit"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "edit"
+          ]
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "at",
+          "kind",
+          "id",
+          "set",
+          "why"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "pattern": "^t\\+"
+          },
+          "kind": {
+            "enum": [
+              "product",
+              "rule",
+              "owner"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "set": {
+            "type": "object"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "role",
+          "fallback",
+          "knows"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "fallback": {
+            "type": "string"
+          },
+          "knows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "topics",
+                "text"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "topics": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "calendar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "days",
+        "weekdays",
+        "times",
+        "notice"
+      ],
+      "properties": {
+        "days": {
+          "type": "integer"
+        },
+        "weekdays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        },
+        "times": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\d{2}:\\d{2}$"
+          }
+        },
+        "notice": {
+          "type": "string"
+        },
+        "busy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "factory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "$ref": "#/$defs/steps"
+        },
+        "stories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "client_name",
+              "steps"
+            ],
+            "properties": {
+              "client_name": {
+                "type": "string"
+              },
+              "steps": {
+                "$ref": "#/$defs/steps"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "after",
+          "state"
+        ],
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "discovering",
+              "building",
+              "testing",
+              "deploying",
+              "live",
+              "failed"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

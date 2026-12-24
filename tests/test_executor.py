@@ -47,7 +47,7 @@ def test_the_step_keeps_proposals_and_a_trace_and_calls_no_service(tmp_path):
     [action] = rows(run.database, "SELECT * FROM actions")
     assert (action["tool"], action["status"], action["person"]) == ("draft_reply", "in_outbox", "acme/ann")
     [trace] = traces(run.database, "done")
-    assert [d["tool"] for d in trace["dropped"]] == ["submit_order", "book_call"]
+    assert [d["tool"] for d in trace["dropped"]] == ["book_call", "submit_order"]
     assert trace["reason"] and trace["trigger"] == {"type": "reply", "key": "r1"}
     assert trace["agent_ref"] == "agent:conversation@1+prospect-facing@1"
     assert rows(run.database, "SELECT * FROM leases") == []
@@ -77,8 +77,7 @@ def test_each_context_holds_only_its_recipe_within_budget(tmp_path):
         assert "old message 0" not in seen["prompt"]  # never the whole history
         assert ("SECRET-OF-acme/ann" in seen["prompt"]) == (agent in ("conversation", "outreach"))
         assert "github.com" not in seen["system"] + seen["prompt"]  # evidence links stay in our records
-        if agent in ("lead", "research"):
-            assert "2000 USD" not in seen["prompt"]
+        assert ("2000 USD" in seen["prompt"]) == (agent in ("research", "outreach", "conversation"))  # research compares it with a budget
 
 
 def test_a_long_source_is_cut_to_its_budget_and_a_price_never_is(tmp_path):

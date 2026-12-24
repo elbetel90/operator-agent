@@ -1,0 +1,54 @@
+id: orchard
+name: Orchard Payroll
+card:
+  size: 40 people
+  makes: Payroll for small shops
+  backlog: Seven small exports for accountants
+  runs: Runs its own servers
+  decides: Greta (operations lead)
+budget: 5000
+allows:
+  fits:
+    - delivery-harness
+  best: pilot
+  why: Fits, provided only test data is used.
+people:
+  - id: orchard/greta
+    name: Greta
+    role: Operations lead
+    need: Accountants who stop calling
+    say: decides
+    style: Friendly and practical.
+    facts:
+      - id: need
+        text: Accountants ask for seven different exports.
+        share: free
+      - id: data
+        text: Real payroll records never leave our servers, so you would get test data.
+        share: when_asked_well
+        topics:
+          - data
+          - records
+          - privacy
+          - personal
+      - id: budget
+        text: 5,000 USD is what I have until March.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 4h
+    objections:
+      - id: price
+        on_message: 2
+        text: 2,000 USD for one change is a lot.
+    agrees:
+      call:
+        from_message: 3
+      pilot:
+        from_message: 4
+        up_to: 2200
+        text: Please build the export for the largest accountant.
+    fallback: And what does that mean for the exports?

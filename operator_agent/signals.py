@@ -15,6 +15,7 @@ _STOP = re.compile(
     r"|(?<!n't )(?<!not )\bstop sending (?:me|us) (?:these |your |any |more )*(?:e-?mails|messages|mails?|this|these)\b"
     r"|\bunsubscribe (?:me|us)\b|^\W*(?:please )?unsubscribe\b|\bopt (?:me|us) out\b|\b(?:I|we)(?:'d| would)? (?:want|like|wish) to opt out" + _HERE +
     r"|\b(?:do not|don'?t|never) (?:ever )?(?:contact|write to|write|e-?mail|message|mail|bother) (?:me|us)(?: again| any ?more)?" + _HERE +
+    r"|(?<!n't )(?<!not )(?<!never )\b(?:stop (?:contacting|writing to|e-?mailing|messaging)|(?:do not|don'?t|never) (?:contact|write to|e-?mail|message)) (?:anyone|anybody|any of us|everyone|everybody|all of us)\b"
     r"|\b(?:remove|take) (?:me|us|my (?:name|address|e-?mail)) (?:from|off) (?:your|the|this) (?:\w+ )?list\b|\bleave (?:me|us) alone\b"
     r"|\bno more (?:e-?mails?|messages?|mails?)" + _HERE +
     r"|^\W*(?:please )?stop(?: it| this)?(?: please)?\W*$", re.I)
@@ -52,6 +53,20 @@ def asks_for_less(text: str) -> bool:
 def asks_to_stop(text: str) -> bool:
     """A person who asks for fewer messages is not asking for none."""
     return bool(_STOP.search(_plain(text))) and not asks_for_less(text)
+
+
+_ALL = re.compile(r"\b(?:every(?:one|body)|anyone|anybody|all of us|any of us|none of us|(?:the|our) (?:whole |entire )?(?:company|team|organi[sz]ation|staff)|my colleagues)\b", re.I)
+_ALSO = re.compile(r"\b(?:goes|applies|counts|same|also) (?:for|to)\b|\bincludes?\b|\bincluding\b|\bon behalf of\b", re.I)
+
+
+def stops_whom(text: str) -> str:
+    """Whom a request to stop covers: "everyone" when they say so plainly, "us" when it could be several, or "me"."""
+    text = _plain(text)
+    for s in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if _ALL.search(s) and (_STOP.search(s) or _ALSO.search(s)):
+            return "everyone"
+    asked = _STOP.search(text)
+    return "us" if asked and re.search(r"\bus\b", asked[0], re.I) else "me"
 
 
 def says_no(text: str) -> bool:

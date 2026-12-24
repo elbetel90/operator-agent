@@ -64,6 +64,9 @@ class MailSandbox:
 class OrderSandbox(MailSandbox):
     """Keeps every order it is given, repeats included, the same way."""
 
+    def status(self, order_id: str) -> dict[str, Any] | None:
+        return None  # nothing is built here
+
 
 class Hooks(Protocol):
     def point(self, name: str, **context: Any) -> None:

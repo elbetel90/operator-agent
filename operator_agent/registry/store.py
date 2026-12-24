@@ -154,6 +154,11 @@ def _errors(db: sqlite3.Connection, kind: str, body: Any) -> list[str]:
     return errors
 
 
+def faults(db: sqlite3.Connection, kind: str, body: Any) -> list[str]:
+    """What would be wrong with an entry, without putting it in."""
+    return _errors(db, kind, body)
+
+
 def put(db: sqlite3.Connection, kind: str, body: Any, *, at: str, source: str) -> Put:
     """Check an entry and make it the current version. A refused entry changes nothing an agent reads."""
     id = body.get("id") if isinstance(body, dict) and isinstance(body.get("id"), str) else None

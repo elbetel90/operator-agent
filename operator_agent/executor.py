@@ -182,7 +182,7 @@ class Executor:
             if problem:
                 prompt += f"\n\nYour last answer was refused: {problem}. Send the JSON object again."
                 continue
-            if (bad := _bad_args(output)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
+            if (bad := _bad_args(output) or self._against_records(output, row)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
                 prompt += f"\n\nYour last answer was refused: {bad}. Send the whole JSON object again."
                 continue
             new = [s for s in output.get("read_skills", []) if s in agent["skills"] and s not in read]
@@ -193,6 +193,13 @@ class Executor:
         if output is None:
             return self._give_back(row, agent, holder, used, problem or "no answer")
         return self._save(row, agent, holder, sections, used, output, read)
+
+    def _against_records(self, output: dict[str, Any], row: sqlite3.Row) -> str | None:
+        with self.database.read() as db:
+            return next((f"{a['tool']}: {why}" for a in output["actions"] if a["tool"] in TOOLS and (why := self._problem(db, a, row, output))), None)
+
+    def _problem(self, db: sqlite3.Connection, action: dict[str, Any], row: sqlite3.Row, output: dict[str, Any]) -> str | None:
+        return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]})
 
     def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str) -> bool:
         """The step failed. Its event waits for another try, and after the last one it is reported."""
@@ -229,8 +236,8 @@ class Executor:
                 skills_read=read, usage=used, reason=output["reason"])
             allowed = {t["name"]: t["tier"] for t in agent["tools"]}
             kept, dropped, drafted = [], [], []
-            for action in sorted(output["actions"], key=lambda a: a["tool"] not in actions.FIRST):
-                problem, sent_to_outbox = self._apply(db, row, agent, allowed, trace, action, at)
+            for action in sorted(output["actions"], key=lambda a: 0 if a["tool"] in actions.FIRST else 2 if a["tool"] in TO_OUTBOX else 1):  # a draft may speak of the others
+                problem, sent_to_outbox = self._apply(db, row, agent, allowed, trace, action, at, output)
                 drafted += [sent_to_outbox] if sent_to_outbox else []
                 (dropped if problem else kept).append({"tool": action["tool"], "tier": action.get("tier"), **({"why": problem} if problem else {})})
             written = []
@@ -244,6 +251,8 @@ class Executor:
                        (json.dumps(redact({**body, "actions": kept, "dropped": dropped, "memory_writes": written})), trace))
             if row["type"] == "redraft" and not drafted:
                 self.outbox.not_rewritten(db, json.loads(row["body"])["outbox"], output["reason"])
+            if row["type"] == "reply" and not drafted and row["person"]:  # we chose not to answer; the follow-ups go on from here
+                self.outbox.plan_next(db, row["person"])
             if row["type"] == "follow_up_due" and not drafted and row["person"]:  # nothing new to say: plan the next one
                 self.outbox.skip_follow_up(db, row["person"], json.loads(row["body"]).get("number") or 1)
             db.execute("UPDATE events SET status = 'done' WHERE seq = ?", (row["seq"],))
@@ -255,7 +264,7 @@ class Executor:
         return True
 
     def _apply(self, db: sqlite3.Connection, row: sqlite3.Row, agent: dict[str, Any], allowed: dict[str, str], trace: int,
-               action: dict[str, Any], at: str) -> tuple[str | None, int | None]:
+               action: dict[str, Any], at: str, output: dict[str, Any]) -> tuple[str | None, int | None]:
         """Store one proposal. Returns why it was dropped, if it was, and its outbox row, if it has one."""
         name = action["tool"]
         if name not in allowed:
@@ -275,7 +284,9 @@ class Executor:
             level = policy.tier(db, [name], allowed[name])
             if level == "never":
                 return "a rule forbids it", None
-            if name in actions.APPLIES and level == "wait":
+            if name in actions.APPLIES and (wrong := self._problem(db, action, row, output)):
+                return wrong, None
+            if name in actions.APPLIES and level == "wait" and name not in actions.OWN_ROW:
                 id, problem = self.outbox.propose_action(db, event=json.loads(row["body"]) | {"key": row["key"]}, agent=agent["id"], tool=name, args=action["args"],
                                                          company=row["company"], person=row["person"], trace=trace, floor=level)
             elif name in actions.APPLIES:
@@ -283,8 +294,10 @@ class Executor:
                                         source=f"trace:{trace}", at=at)
             if problem:
                 return problem, None
+            if level == "act_and_tell" and name not in actions.OWN_ROW:
+                traces.write(db, self.clock.now(), outcome=name, agent=agent["id"], person=row["person"], company=row["company"], reason=action["args"].get("reason"), tell=True)
         action["tier"] = level
-        status = "in_outbox" if id else "applied" if name in actions.APPLIES else "proposed"  # proposed: its handler is not built yet
+        status = "in_outbox" if id or name in actions.OWN_ROW else "applied"
         db.execute("INSERT INTO actions (trace, event, agent, company, person, tool, args, tier, status, at, outbox) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                    (trace, row["seq"], agent["id"], row["company"], row["person"], name, scrub(json.dumps(action["args"])), level, status, at, id))
         return None, id if name in TO_OUTBOX else None
@@ -306,5 +319,7 @@ class Executor:
             shown = [r.removeprefix("message:") for s in sections if s.source == "thread" for r in s.refs if r.startswith("message:")]
             covers = [*(json.loads(old[0]["covers"] or "[]") if old else []), *reversed(shown)]  # what its writer has read, before and now
             covers = list(dict.fromkeys(covers))
+        elif scope == "prospect" and row["type"] == "reply":  # the messages the fact comes from
+            covers = [r.removeprefix("message:") for s in sections if s.source == "thread" for r in s.refs if r.startswith("message:in-")]
         return memory.add(db, scope=scope, subject=subject, kind=w["kind"], content=w["text"], source=f"trace:{trace}", at=at,
                           confidence=w.get("confidence"), replaces=replaces, covers=covers)

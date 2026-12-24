@@ -1,0 +1,34 @@
+id: ashgrove
+name: Ashgrove Vets
+card:
+  size: 20 people
+  makes: Animal care
+  backlog: 'None: it uses bought software'
+  runs: No software of its own
+budget: 1500
+allows:
+  fits: []
+  best: none
+  why: It uses bought software and changes nothing itself.
+people:
+  - id: ashgrove/lotte
+    name: Lotte
+    role: Practice owner
+    need: Happy animals
+    say: decides
+    style: Friendly.
+    facts:
+      - id: bought
+        text: We bought our software and it is fine.
+        share: free
+      - id: nephew
+        text: My nephew looks after the computers.
+        share: when_asked_well
+        topics:
+          - who
+          - computer
+          - software
+    objections:
+      - id: worry
+        on_message: 2
+        text: We do not need any of this.
