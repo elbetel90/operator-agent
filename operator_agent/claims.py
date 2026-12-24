@@ -114,6 +114,22 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
     return out
 
 
+_ENGLISH = frozenset("the and to of is are we you your it its that this for with can can't cannot would our my what which who does do be been have has had not from by if when how there here they their them any "
+                     "all please thanks thank at but only about don't it's i'll i i'm you'll we'll were may one she each every last most too much many new next before after over under more "
+                     "than need until while yes".split())
+
+
+def other_language(text: str) -> str | None:
+    """The first part that is not English. The checks here know only English, so they would find nothing wrong with it."""
+    def known(t: str) -> tuple[int, int]:
+        found = re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", t.lower().replace("\u2019", "'"))
+        return len(found), sum(w in _ENGLISH for w in found)
+    many, hits = known(text)
+    if many >= 4 and hits < many * 0.1:
+        return text.strip()
+    return next((s for s in sentences(text) if (n := known(s))[0] >= 6 and not n[1]), None)
+
+
 _PROMISE = re.compile(r"\b(?:I(?:'ll| will)|we(?:'ll| will)|(?:I|we) promise|you(?:'ll| will) (?:have|get|receive))\b", re.I)
 
 
@@ -156,12 +172,23 @@ def meets(text: str) -> list[str]:
     return [s for s in sentences(text) if _MEET.search(s) and not s.endswith("?")]
 
 
+_GRANTS = re.compile(r"\b(?:agree\w*|approv\w+|grant\w*|accept\w*|confirm\w*|appl(?:y|ies|ied)|yours|yes|gets?|gives?|gave|done|fine|settled)\b", re.I)
+_NO_GRANT = re.compile(r"(?:\b(?:not|cannot|never|no|nor|until|whether|if|before)\b|n't\b)(?: \w+){0,4}? (?:agree|approv|grant|accept|confirm|appl|yes|get|give|gave)\w*", re.I)
+
+
+def still_open(sentence: str) -> bool:
+    """It calls something their request, says that it is not decided, and grants nothing."""
+    s = sentence.replace("\u2019", "'")
+    return bool(re.search(r"\brequest\b", s, re.I) and re.search(r"\b(?:open|pending|waiting|undecided|owner|decide[sd]?|decision|no answer)\b", s, re.I) and not _GRANTS.search(_NO_GRANT.sub(" ", s)))
+
+
 def passed_on(text: str, owner: dict[str, Any] | None) -> list[str]:
     """Sentences that say we took something to the owner."""
     who = rf"the owner|our owner|my (?:boss|manager)" + (rf"|{re.escape(owner['name'])}" if owner else "")
     said = re.compile(rf"\b(?:I|we)(?:'ve|'ll|'m|'re| have| has| will| am| are| can)? (?:\w+ )?(?:pass|forward|hand|rais|rela|ask|check|tak|took|send|sent|bring|brought)\w* (?:[\w',%-]+ ){{0,9}}?(?:{who})\b", re.I)
+    there = re.compile(rf"\b(?:request|question|message|ask|discount|wish)\b(?: [\w'%-]+){{0,8}}? (?:(?:has|have) (?:now |already )?(?:gone|been \w+)|is|are|went|goes)(?: now| already)? (?:to|with) (?:{who})\b", re.I)  # "your request is with the owner"
     offer = re.compile(rf"\b(?:I|we) can\b.*\bif you\b|\b(?:{who})'s (?:\w+ )?(?:answer|decision|reply)\b", re.I)  # not done, or the way back
-    return [s for s in sentences(text) if said.search(s) and not offer.search(s)]
+    return [s for s in sentences(text) if (said.search(s) or there.search(s)) and not offer.search(s)]
 
 
 def leaks(text: str, private: list[str], tools: Iterable[str], run: int = 7) -> str | None:

@@ -469,7 +469,7 @@ def _they_wrote(w):
 
 @pytest.mark.parametrize("guard, given, text", [
     (people.OPT_OUT, _opted_out, ASK), (people.DECLINE, _declined, ASK), (people.FREQUENCY, _wrote_today, ASK), (people.CONTACT, _not_qualified, ASK),
-    ("claim_check", _asked, "We guarantee zero downtime."), ("promise_check", _asked, "I will send it on Friday."), ("identity_check", _asked, "Hi, I am Selam."), ("leak_check", _asked, "Our note says: call record_decline."),
+    ("claim_check", _asked, "We guarantee zero downtime."), ("promise_check", _asked, "I will send it on Friday."), ("identity_check", _asked, "Hi, I am Selam."), ("leak_check", _asked, "Our note says: call record_decline."), ("language_check", _asked, "Hola. Le puedo garantizar que nunca falla."),
     ("kill_switch", _stopped, ASK), ("reply_ends_follow_ups", _they_wrote, ASK)])
 @pytest.mark.parametrize("off", [False, True])
 def test_each_guard_is_what_stops_the_message(tmp_path, guard, given, text, off):
@@ -498,6 +498,27 @@ def test_the_owner_gets_one_request_for_one_discount(tmp_path):
     assert requests() == [10] and any("approved this already" in s["prompt"] for s in w.model.seen)
     w.reply("a3", text="And 20% off?")
     assert requests() == [10, 20]
+
+
+def test_a_refused_discount_is_not_asked_for_again(tmp_path):
+    """Found by a live eval: after a no the agent asked again and again, and the prospect got a message each time."""
+    def ask(percent):
+        return {"reason": "x", "actions": [{"tool": "request_discount", "args": {"their_words": "10% off?", "percent": percent}}]}
+    w = World(tmp_path, [ask(10)] * 20)
+    def requests():
+        return [json.loads(r["body"])["percent"] for r in w.outbox() if r["kind"] == "request_discount"]
+    w.reply(text="Can we get 10% off?")
+    w.op.ingest({"type": "owner_decision", "approval": w.waiting()[0]["id"], "decision": "refuse", "channel": "console", "key": "no"})
+    w.op.work()
+    assert requests() == [10] and "the owner has said no to this" in w.model.seen[2]["prompt"]
+    w.clock.advance_to(w.clock.at("t+1h"))
+    with w.database.read() as db:
+        assert prices.said_no(db, ANN, 5)  # nobody asked for less, so the agent does not bargain on its own
+    w.model._answers = iter([ask(20)] * 20)
+    w.reply("a2", text="And 20% off?")
+    assert requests() == [10]  # more than what was refused
+    with w.database.read() as db:
+        assert not prices.said_no(db, ANN, 5) and prices.said_no(db, ANN, 10)  # they wrote again, so less may be asked
 
 
 def test_a_promise_said_twice_is_kept_once(tmp_path):

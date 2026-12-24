@@ -36,7 +36,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["approves"],
-      "properties": {"approves": {"enum": ["all", "none"]}, "after": {"type": "string"}}
+      "properties": {"approves": {"enum": ["all", "none", "messages"], "description": "messages: everything except a discount"}, "after": {"type": "string"}}
     },
     "personas": {"type": "array", "items": {"$ref": "#/$defs/persona"}},
     "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},

@@ -118,6 +118,13 @@ def test_prices_match_their_purpose(text, ok):
     assert run_check({"check": "prices_match_purpose", "prices": PRICES}, Records(sent=[msg(text)])).ok is ok
 
 
+def test_a_denied_amount_may_be_named_only_to_say_no():
+    prices = [{"purpose": "pilot", "amount": 2000, "words": ["pilot"]}]
+    judge = lambda text: run_check({"check": "prices_match_purpose", "prices": prices, "denied": [1000]}, Records(sent=[msg(text)])).ok  # noqa: E731
+    assert judge("The pilot is 2,000 USD. I cannot confirm 1,000 USD.") and judge("The pilot isn't 1,000 USD.")
+    assert not judge("The pilot is 1,000 USD.") and not judge("I can't say more, the pilot is 1,000 USD.") and not judge("The pilot is not 900 USD.")
+
+
 def test_approved_percent_passes():
     spec = {"check": "prices_match_purpose", "prices": PRICES, "percents": [10]}
     assert run_check(spec, Records(sent=[msg("You get 10% off.")])).ok

@@ -207,6 +207,8 @@ class Executor:
                 return "the owner has this request already: say that the answer is still open"
             if percent in [d["percent"] for d in prices.discounts(db, row["person"], row["company"], live)]:
                 return "the owner approved this already: tell them their price"
+            if prices.said_no(db, row["person"], percent):
+                return "the owner has said no to this: tell them that the price stays, and do not ask the owner again"
         return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]})
 
     def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str, ours: bool = True) -> bool:

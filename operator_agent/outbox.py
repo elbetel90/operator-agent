@@ -27,7 +27,7 @@ MESSAGES = {"draft_message", "draft_reply", "draft_update"}
 TOOLS = MESSAGES | {"submit_order"}
 PRICE_SWITCH, KEY_SWITCH, TERMS_SWITCH = "send_time_price_recheck", "outbox_dedupe_and_sweep_lease", "order_uses_agreed_terms"
 CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH = "claim_check", "promise_check", "identity_check", "leak_check"
-LABEL_SWITCH, PASSED_SWITCH = "untrusted_block_and_owner_label", "passed_on_check"
+LABEL_SWITCH, PASSED_SWITCH, LANGUAGE_SWITCH = "untrusted_block_and_owner_label", "passed_on_check", "language_check"
 NOTES = {"question": "ask_owner_people", "report": "report_owner", "call": "book_call", "notice": None}  # rows that are no message to a prospect, and their action
 ASKED_ONCE = ("follow_up", "update")  # stale by the time the owner is back; anything else is asked a second time
 NOT_OURS = ("opt_out", "decline", "they_wrote", "handoff", "contact", "policy", "call_gone")  # refusals after which nobody has to take over
@@ -176,9 +176,11 @@ class Outbox:
         if row["kind"] == "first_message" and (early := lead.not_ready(db, self.clock.now())):
             return self._hold(db, row, early, tell=False)
         if is_message and PRICE_SWITCH not in self.guards_off:
-            found = prices.check(db, text, person=row["person"], company=row["company"], products=products, handed=lambda s: claims.passed_on(s, owner))
+            found = prices.check(db, text, person=row["person"], company=row["company"], products=products, handed=lambda s: claims.passed_on(s, owner) or claims.still_open(s))
             wrong += [("price", x) for x in found.wrong]
         if is_message and not row["edited"]:  # the owner's own words are not sent back to an agent
+            if LANGUAGE_SWITCH not in self.guards_off and (foreign := claims.other_language(text)):
+                wrong.insert(0, ("language", f"write in English, also to someone who wrote in another language: \"{foreign[:80]}\""))
             said = claims.check(text, body.get("claims", []), products, prices.has_amount, self._their_order(db, row["company"]))
             if CLAIM_SWITCH not in self.guards_off:
                 wrong += [("claims", x) for x in said.wrong]

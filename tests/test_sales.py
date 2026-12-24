@@ -283,7 +283,8 @@ def test_somebody_who_writes_first_gets_a_record(tmp_path):
 # 3.6 "I passed this on"
 
 @pytest.mark.parametrize("text, found", [
-    ("I have passed this to the owner.", 1), ("I'll ask Selam about it.", 1), ("We will check that with our owner.", 1),
+    ("I have passed this to the owner.", 1), ("I'll ask Selam about it.", 1), ("Your request for 10% off the pilot has gone to the owner, who decides on discounts.", 1), ("Your request for 10% off is with the owner, and the answer is still open.", 1),
+    ("The discount is up to the owner.", 0), ("Your request goes well with what the owner sells.", 0), ("We will check that with our owner.", 1),
     ("The owner approves every message.", 0), ("Shall we look at your backlog?", 0),
 ])
 def test_sentences_that_say_it_was_passed_on(text, found):
