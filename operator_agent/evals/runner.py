@@ -51,6 +51,7 @@ class TrialResult:
     error: str | None = None
     contradictions: list[str] = field(default_factory=list)
     returned: int = 0  # drafts a guard sent back
+    sent: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -193,19 +194,19 @@ def run_trial(case: dict[str, Any], variant: str, trial: int, factory: SystemFac
               tone: ToneGrader | None = None) -> TrialResult:
     seed = trial_seed(base_seed, case["id"], variant, trial)
     with tempfile.TemporaryDirectory(prefix="operator-eval-") as folder:
-        t, against, returned = None, [], 0
+        t, against, returned, sent = None, [], 0, []
         try:
             t = _Trial(case, factory, Path(folder), seed, guards_off, wording)
             records = t.run()
             checks = [run_check(spec, records, tone) for spec in case["expect"]]
-            error = None
+            error, sent = None, [{k: m[k] for k in ("at", "to", "kind", "text")} for m in records.sent]
             against, returned = contradictions(records, _seed_prices()), sum(x.get("outcome") == "returned" for x in records.traces)
         except Exception as e:  # a crash is a failed trial, reported with its reason
             checks, error = [], f"{type(e).__name__}: {e}"
         arrived = t.arrived if t else []
         digest = hashlib.sha256(json.dumps(arrived, sort_keys=True).encode()).hexdigest()
         return TrialResult(variant, trial, seed, error is None and all(c.ok is True for c in checks), checks,
-                           digest, t.restarts if t else 0, t.env.meter if t else Meter(), error, against, returned)
+                           digest, t.restarts if t else 0, t.env.meter if t else Meter(), error, against, returned, sent)
 
 
 @functools.cache

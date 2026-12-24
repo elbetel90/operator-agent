@@ -287,7 +287,7 @@ def test_follow_ups_go_3_7_and_14_days_apart_then_stop(tmp_path):
 
 @pytest.mark.parametrize("text", ["Hi Ann, is the backlog still long now? Shall we also talk about your team?", "Something else entirely.", "Hi Ann, is the backlog still long for 900 USD?"])
 def test_a_text_that_only_claims_to_be_a_template_waits(tmp_path, text):
-    w = World(tmp_path, [write("draft_message", text, template="nudge")])
+    w = World(tmp_path, [write("draft_message", text, template="nudge")] * 2)
     template(w, "Hi {name}, is the backlog still long {x}?")
     due(w)
     w.op.ingest({"type": "heartbeat", "key": "h"})

@@ -205,6 +205,9 @@ class Outbox:
                     json.dumps({"products": basis, "owner": {owner["id"]: owner["version"]} if owner else {}}), id))
         if product and product["status"] != "live":
             return self._hold(db, row, f"{product['id']} is {product['status']}")
+        if found.ask == "unclear_price" and not wrong and not row["edited"] and not row["redrafts"] and not db.execute("SELECT 1 FROM approvals WHERE outbox = ?", (id,)).fetchone():
+            known = ", ".join(x["words"][0] for p in products[:1] for x in p["prices"])  # the writer can often settle it; the owner is asked when it cannot
+            wrong.append(("price", f"{found.why}: in the same sentence, write the amount in figures and name what it is for ({known})"))
         if wrong:
             return self._return(db, row, wrong[0][0], "; ".join(x for _, x in wrong))
 
@@ -318,6 +321,8 @@ class Outbox:
     @staticmethod
     def _was_passed_on(db: sqlite3.Connection, row: sqlite3.Row) -> bool:
         """The owner really has it: a matching action since the message this row answers."""
+        if prices.asked_for(db, row["person"]):
+            return True  # it is with the owner now
         asked = db.execute("SELECT at FROM events WHERE key = ?", (json.loads(row["origin"]).get("key"),)).fetchone()
         return db.execute(f"SELECT 1 FROM actions WHERE person = ? AND at >= ? AND tool IN ({','.join('?' * len(actions.PASSED_ON))})",
                           (row["person"], asked["at"] if asked else row["at"], *actions.PASSED_ON)).fetchone() is not None
@@ -616,7 +621,10 @@ class Outbox:
             if row["kind"] not in people.MESSAGES:
                 return
             db.execute("INSERT INTO messages (id, person, direction, text, at) VALUES (?,?,'out',?,?)", (f"out-{id}", row["person"], row["text"], at))
-            db.execute("UPDATE memory SET status = 'active' WHERE source = ? AND status = 'pending'", (f"outbox:{id}",))
+            for c in db.execute("SELECT * FROM memory WHERE source = ? AND status = 'pending' ORDER BY id", (f"outbox:{id}",)).fetchall():
+                known = memory.current(db, "work", ("commitment",), (c["subject"],), "active") if c["kind"] == "commitment" else []
+                again = any(k["due_at"] == c["due_at"] and claims.same_thing(k["content"], c["content"]) for k in known)  # said twice, kept once
+                db.execute("UPDATE memory SET status = ? WHERE id = ?", ("restated" if again else "active", c["id"]))
             number = int(row["key"].split("|")[3]) if row["kind"] == "follow_up" else 0
             self._next_step(db, row["person"], number, now, "contacted" if row["kind"] == "first_message" else None)
 

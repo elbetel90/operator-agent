@@ -7,12 +7,13 @@ outside is escaped and marked, so it cannot close its own block or pass for an i
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable
 
-from . import calls, lead, memory, prices, research
+from . import calls, claims, lead, memory, prices, research
 from .clock import parse_time
 from .model import estimate_tokens
 from .registry import store
@@ -118,6 +119,19 @@ def _company(s: Scope) -> list[Item]:
     return [Item(json.dumps(x, ensure_ascii=False), f"directory:{s.company}") for x in [body, *people]]
 
 
+def _asked_often(s: Scope, often: int = 2) -> list[tuple[str, int]]:
+    """Questions we put to this person again and again, in other words or the same."""
+    asked: list[list[str]] = []
+    for r in s.db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'out' ORDER BY rowid", (s.person,)):
+        for q in re.findall(r"[^.!?\n]*\?", r["text"]):
+            like = next((g for g in asked if claims.same_thing(g[0], q)), None)
+            if like is None:
+                asked.append([q.strip()])
+            else:
+                like.append(q.strip())
+    return [(g[-1], len(g)) for g in asked if len(g) >= often]
+
+
 def _prospect_card(s: Scope) -> list[Item]:
     if not s.company:
         return []
@@ -131,6 +145,7 @@ def _prospect_card(s: Scope) -> list[Item]:
         out.append(Item("They told us: " + " ".join(f"({a}) {signs.get(a, a)} {'Yes.' if yes else 'No.'}" for a, yes in told.items()), f"answers:{s.company}"))
     if decided and decided["fit"] and (unknown := [f"({i}) {signs[i]}" for i in [*decided["signs_unknown"], "decides"] if i in signs and i not in told]):
         out.append(Item("Not known yet, so ask when it fits: " + " ".join(unknown), f"qualification:{s.company}"))
+    out += [Item(f"Asked {n} times without an answer, so do not ask it again now: {q}", "messages") for q, n in _asked_often(s)]
     rows = memory.current(s.db, "prospect", ("fact", "preference"), tuple(x for x in (s.person, s.company) if x))
     rows.sort(key=lambda r: r["subject"] != s.person)  # the person first, then the company
     return out + [Item(f"{r['subject']}: {r['content']} ({r['confidence'] or 'stated'}, {r['at'][:10]})", f"memory:{r['id']}") for r in rows]

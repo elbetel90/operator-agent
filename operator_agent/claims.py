@@ -118,6 +118,13 @@ _PROMISE = re.compile(r"\b(?:I(?:'ll| will)|we(?:'ll| will)|(?:I|we) promise|you
 
 
 _AGAIN = re.compile(r"\b(?:still|as (?:I|we) (?:said|promised|wrote)|as promised)\b", re.I)
+
+
+def same_thing(a: str, b: str, enough: float = 0.6) -> bool:
+    one, two = words(a), words(b)
+    return bool(one and two) and len(one & two) / min(len(one), len(two)) >= enough
+
+
 _REFRAINS = re.compile(r"\b(?:I|we)(?:'ll| will) (?:not|never) (?!.*\b(?:pric|charg|cost|rais|increas|fee))", re.I)  # "I will not guess"
 
 

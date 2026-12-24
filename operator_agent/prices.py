@@ -107,7 +107,7 @@ def _less(price: dict[str, Any], deals: list[dict[str, Any]]) -> list[float]:
     return [round(price["amount"] * (1 - d["percent"] / 100), 2) for d in deals if d["purpose"] in (None, price["purpose"])]
 
 
-def _asked_for(db: sqlite3.Connection, person: str | None) -> list[float]:
+def asked_for(db: sqlite3.Connection, person: str | None) -> list[float]:
     """The reductions this person's request to the owner is about, while it waits."""
     rows = db.execute("SELECT body FROM outbox WHERE person = ? AND kind = 'request_discount' AND status = 'waiting'", (person,))
     return [json.loads(r["body"])["percent"] for r in rows]
@@ -126,7 +126,7 @@ def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str
           products: list[dict[str, Any]], handed: Callable[[str], Any] = lambda s: False) -> Findings:
     """`handed` says whether a sentence tells them that we passed something to the owner."""
     out, before, allowed = Findings(), quoted_before(db, person), _allowed(db, person, products)
-    deals, asked = discounts(db, person, company, products), _asked_for(db, person)
+    deals, asked = discounts(db, person, company, products), asked_for(db, person)
     lowest = min((v for p in products[:1] for x in p["prices"] for v in [x["amount"], *_less(x, deals)]), default=0)  # their own product comes first
     by_id = {p["id"]: p for p in products}
     stated = {value for s in _SENTENCES.split(text) for *_, value, _ in _amounts(s)}

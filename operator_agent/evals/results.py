@@ -55,7 +55,7 @@ def summary(results: list[CaseResult], *, system: str, base_seed: int = 7,
         "trials": [{
             "variant": t.variant, "trial": t.trial, "seed": t.seed, "passed": t.passed, "error": t.error,
             "restarts": t.restarts, "events_digest": t.events_digest, "calls": t.meter.calls, "contradictions": t.contradictions, "returned": t.returned,
-            "checks": [c.as_dict() for c in t.checks],
+            "checks": [c.as_dict() for c in t.checks], **({} if t.passed else {"sent": t.sent}),  # to see what went wrong without paying for it again
         } for t in r.trials],
     } for r in results]
     return {
