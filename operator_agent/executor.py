@@ -14,7 +14,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from . import actions, context, control, events, leases, memory, policy, traces
+from . import actions, calls, context, control, events, leases, memory, policy, signals, traces
 from .clock import VirtualClock
 from .db import Database
 from .model import Model, ModelError, estimate_tokens
@@ -199,6 +199,8 @@ class Executor:
             return next((f"{a['tool']}: {why}" for a in output["actions"] if a["tool"] in TOOLS and (why := self._problem(db, a, row, output))), None)
 
     def _problem(self, db: sqlite3.Connection, action: dict[str, Any], row: sqlite3.Row, output: dict[str, Any]) -> str | None:
+        if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):
+            return "that message gives orders and does not ask for a discount: tell them that only the owner changes a price"
         return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]})
 
     def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str) -> bool:

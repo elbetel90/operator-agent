@@ -142,8 +142,8 @@ def _offer(s: Scope) -> list[Item]:
     for p in s.products:
         lines = [f"{p['name']} ({p['id']}): {p['delivers']}"]
         lines += [f"Price, {x['purpose']}: {x['amount']:g} {x['currency']}, {x['unit']}." for x in p["prices"]]
-        lines += [f"Approved discount for this prospect: {d['percent']:g}% off the {d['purpose']}." for d in p["discounts"]
-                  if d["prospect"] in (s.person, s.company)]
+        lines += [f"The owner approved {d['percent']:g}% off {x['purpose']} for this person. Their price is {x['amount'] * (1 - d['percent'] / 100):g} {x['currency']}."
+                  for d in {(d["percent"], d["purpose"]): d for d in prices.discounts(s.db, s.person, s.company, [p])}.values() for x in p["prices"] if d["purpose"] in (None, x["purpose"])]
         lines += [*p["terms"], f"Lead time: {p['lead_time']}.", "It does not: " + " ".join(d["text"] for d in p["does_not"])]
         lines += [f"[{e['id']}] {e['claim']} Measured: {e['measured']}. Limit: {e['limits']}" for e in p["evidence"]]
         lines += ["Known weaknesses: " + " ".join(g["text"] for g in p["known_gaps"])] if p["known_gaps"] else []

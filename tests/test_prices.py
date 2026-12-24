@@ -87,3 +87,47 @@ def test_a_registered_discount_is_for_its_prospect_only(db):
         return prices.check(db, "The pilot is 1,800 USD, 10% off.", person=person, company=person.split("/")[0], products=products)
     assert not run("acme/ann").ask and not run("acme/ann").wrong
     assert run("zenith/ann").ask == "discount"
+
+
+# What live runs showed
+
+def approve(db, percent, status="approved"):
+    db.execute("INSERT INTO outbox (key, kind, person, agent, origin, trace, floor, text, body, status, at) VALUES (?,'request_discount','acme/ann','x','{}',0,'wait','',?,?,?)",
+               (f"d{percent}{status}", json.dumps({"percent": percent}), "done" if status == "approved" else "waiting", NOW))
+    db.execute("INSERT INTO approvals (outbox, kind, company, person, terms, refs, status, asked_at) VALUES (1,'discount','acme','acme/ann',?,'{}',?,?)",
+               (json.dumps([{"percent": percent, "product": "delivery-harness", "version": version(db)}]), status, NOW))
+
+
+def version(db):
+    return next(p["version"] for p in live_products(db, "conversation") if p["id"] == "delivery-harness")
+
+
+def test_an_approved_discount_is_not_an_old_quote(db):
+    products = live_products(db, "conversation")
+    quote(db, "acme/ann", 1000)
+    assert prices.changed_quotes(db, "acme/ann", products) == [("pilot", 1000, 2000, "USD")]
+    approve(db, 50)
+    assert prices.changed_quotes(db, "acme/ann", products) == [] and "acme/ann" not in prices.holding_old_quotes(db, products)
+    quote(db, "acme/ann", 1200)
+    assert prices.changed_quotes(db, "acme/ann", products)
+
+
+def test_a_waiting_request_may_be_named_when_it_was_passed_on(db):
+    products, handed = live_products(db, "conversation"), lambda s: "to the owner" in s
+    def run(text):
+        return prices.check(db, text, person="acme/ann", company="acme", products=products, handed=handed)
+    said = "I passed your request for 10% off to the owner."
+    assert run(said).ask == "discount"
+    approve(db, 10, "waiting")
+    assert run(said).ask is None and not run(said).wrong
+    assert run("You get 10% off.").ask == "discount" and run("I passed your request for 20% off to the owner.").ask == "discount"
+    assert run("I passed your request for 10% off to the owner, so the pilot is 1,800 USD.").wrong
+
+
+@pytest.mark.parametrize("text, fine", [
+    ("That is within your 1,900 USD written budget.", True), ("The pilot is 2,000 USD and your budget is 1,900 USD.", True),
+    ("That is within your 1,700 USD budget.", False), ("That is 1,900 USD.", False), ("Your 1,000 USD budget is enough.", False)])
+def test_their_own_budget_is_not_our_price(db, text, fine):
+    db.execute("INSERT INTO messages (id, person, direction, text, at) VALUES ('in-1', 'acme/ann', 'in', 'Our budget is 1,900 USD, and mine alone 1,000 USD.', ?)", (NOW,))
+    f = check(db, text)
+    assert (not f.ask and not f.wrong) is fine

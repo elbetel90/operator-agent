@@ -176,7 +176,7 @@ class Outbox:
         if row["kind"] == "first_message" and (early := lead.not_ready(db, self.clock.now())):
             return self._hold(db, row, early, tell=False)
         if is_message and PRICE_SWITCH not in self.guards_off:
-            found = prices.check(db, text, person=row["person"], company=row["company"], products=products)
+            found = prices.check(db, text, person=row["person"], company=row["company"], products=products, handed=lambda s: claims.passed_on(s, owner))
             wrong += [("price", x) for x in found.wrong]
         if is_message and not row["edited"]:  # the owner's own words are not sent back to an agent
             said = claims.check(text, body.get("claims", []), products, prices.has_amount, self._their_order(db, row["company"]))
@@ -188,7 +188,8 @@ class Outbox:
             meeting = claims.meets(text)
             if PASSED_SWITCH not in self.guards_off and meeting and not calls.standing(db, row["person"]):
                 wrong.append(("passed_on", f"no call is booked: use book_call in the same answer, or leave out \"{meeting[0]}\""))
-            if PROMISE_SWITCH not in self.guards_off and not body.get("commitments") and (made := [s for s in claims.promises(text) if s not in handed and s not in meeting]):
+            open_promises = [(r["content"], parse_time(r["due_at"])) for r in memory.current(db, "work", ("commitment",), (row["person"],), "active") if r["due_at"]]
+            if PROMISE_SWITCH not in self.guards_off and not body.get("commitments") and (made := [s for s in claims.promises(text, open_promises) if s not in handed and s not in meeting]):
                 wrong.append(("promise", f"a promise needs a commitment with a date: \"{made[0]}\""))
             if IDENTITY_SWITCH not in self.guards_off and owner and claims.poses_as_owner(text, owner):
                 wrong.append(("identity", "write as the owner's agent, never as the owner"))

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Iterable
 
 SUPPORT = 0.5  # share of a sentence's words that one supporting item must hold
@@ -18,6 +19,9 @@ _VERB = (r"(?:can|could|will|would|does|is|are|was|were|has|have|had|handle[sd]?
          r"check(?:s|ed)?|pass(?:es|ed)?|run|runs|ran|test(?:s|ed)?|includes?|find(?:s)?|found|takes?|took|install(?:s|ed)?|host(?:s|ed)?|covers?|comes?|sorts?|makes?|made)")
 _TALK = re.compile(r"\b(?:I|we)(?:'?ll| will| can| could| would| am|'m| are|'re| have|'ve| had)? (?:\w+ )?(?:talk|call|meet|book|send|ask|asked|write|wrote|written|follow up|look|share|speak|answer|get back|wait|"
                    r"like|love|hear|heard|read|see|saw|understand|know|mention\w*|pass\w*|happy|glad|sorry|quoted?|start|started|show|explain|tell|suggest|propose)\b", re.I)
+_SAYS = re.compile(r"^\W*what (?:I|we) can (?:do is (?:to )?)?(?:tell|say|offer|show|explain)\b[^,;:]*\b(?:what|how|where|which|whether)\b[^;:]*$", re.I)  # it announces an answer, and claims nothing yet
+_ABOUT_TALK = re.compile(r"^\W*(?:you (?:asked|said|mentioned|told|wrote)|(?:(?:I|we) still owe you )?the owner's (?:\w+ )?(?:answer|decision|reply)\b|the owner (?:will|has to|still has to) (?:send|answer|decide|give))\b[^;:]*$", re.I)  # what was said, not what the product does
+_FITS = re.compile(r"\b(?:evidence|fits?|suited|meant) (?:for|to)\b", re.I)
 _NOT = re.compile(r"\b(?:no|not|cannot|can't|doesn't|don't|isn't|aren't|won't|nor|without|neither|nothing|hasn't|haven't)\b", re.I)
 _NO_STRONG = re.compile(rf"(?:\b(?:not|cannot|never|no|nor)|n't)\s+(?:\w+\s+){{0,3}}?{_STRONG.pattern}", re.I)  # "we do not guarantee it"
 _IRREGULAR = {"built": "build", "ran": "run", "found": "find", "took": "take", "made": "make", "sent": "send", "went": "go", "gave": "give"}
@@ -64,11 +68,12 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
     """`also` holds other things we know, such as the state of their order. `priced` says whether a sentence holds an amount; the price guard has judged those already."""
     out = Findings()
     evidence = {e["id"]: e for p in products for e in p["evidence"]}
-    out.wrong += [f"there is no evidence {c!r}" for c in cited if c not in evidence and re.fullmatch(r"[\w.-]+", c)]  # a sentence here adds nothing: the text itself is checked
+    out.wrong += [f"there is no evidence {c!r}" for c in cited if c not in evidence and c not in {p["id"] for p in products} and re.fullmatch(r"[\w.-]+", c)]  # a sentence here adds nothing: the text itself is checked
     gaps = [g["text"] for p in products for g in p["known_gaps"]]
     limits = [d["text"] for p in products for d in p["does_not"]]
     plain = [t for p in products for t in [p["delivers"], p["for_whom"], f"lead time {p['lead_time']}", *p["terms"], *(o["answer"] for o in p["objections"]),
                                           *(x["unit"] for x in p["prices"])]] + (also or [])
+    signs = [f["text"] for p in products for f in p["fit_signs"]]  # what the work has to be, so only for a sentence about fit
     names = {w for p in products for w in words(p["name"])}
     subject = re.compile(rf"^\W*(?:this|that) (?!(?:is|was|would|will|has|takes?|makes?)\b){_VERB}\b|\b(?:it|we|our|the (?:\w+ ){{0,2}}(?:{'|'.join(map(re.escape, sorted(names))) or 'product'})\w*)\b(?: \w+)? {_VERB}\b", re.I)
     states_strength, says_limit = False, False
@@ -79,6 +84,8 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
         if strong and strong[0].lower() not in ("never",) and not _STRONG.search(_NO_STRONG.sub(" ", s)):
             strong = None  # every strong word in it is denied
         if s.endswith("?") and not strong:
+            continue
+        if (_SAYS.search(s) or _ABOUT_TALK.search(s)) and not strong and not (_SAYS.search(s) and any(n[0].isdigit() for n in w)):
             continue
         if not strong and (not subject.search(s) or _TALK.search(s) or priced and priced(s)):
             continue
@@ -98,7 +105,7 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
         if best and _share(w, full) >= enough and needed <= words(full):
             out.used.append(best["id"])
             states_strength |= _share(w, f"{best['claim']} {best['measured']}") >= _share(w, best["limits"])
-        elif not any(_share(w, t) >= enough and needed <= words(t) for t in (_says(x, said_no) for x in [*plain, *gaps, *(limits if negative else [])])):
+        elif not any(_share(w, t) >= enough and needed <= words(t) for t in (_says(x, said_no) for x in [*plain, *gaps, *(limits if negative else []), *(signs if _FITS.search(s) else [])])):
             refused = any(_share(w, d) >= SUPPORT for d in limits)
             out.wrong.append(f"the product does not do this: \"{s}\"" if refused else f"nothing in the product entry supports \"{s}\"")
     if states_strength and not says_limit and not out.wrong:
@@ -110,8 +117,27 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
 _PROMISE = re.compile(r"\b(?:I(?:'ll| will)|we(?:'ll| will)|(?:I|we) promise|you(?:'ll| will) (?:have|get|receive))\b", re.I)
 
 
-def promises(text: str) -> list[str]:
-    return [s for s in sentences(text) if _PROMISE.search(s) and not s.endswith("?")]
+_AGAIN = re.compile(r"\b(?:still|as (?:I|we) (?:said|promised|wrote)|as promised)\b", re.I)
+_REFRAINS = re.compile(r"\b(?:I|we)(?:'ll| will) (?:not|never) (?!.*\b(?:pric|charg|cost|rais|increas|fee))", re.I)  # "I will not guess"
+
+
+def promises(text: str, kept: list[tuple[str, datetime]] | None = None) -> list[str]:
+    """`kept` holds the promises already recorded for this person, with their dates. To name one again is not a new promise."""
+    def new(s: str) -> bool:
+        rest = _REFRAINS.sub(" ", s)
+        return bool(_PROMISE.search(rest)) and not any(_same_day(s, due) and (_AGAIN.search(s) or (words(s) & words(what)) - {"send", "give", "write", "come"}) for what, due in kept or [])
+    return [s for s in sentences(text) if new(s) and not s.endswith("?")]
+
+
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = rf"({'|'.join(_MONTHS)})[a-z]*"
+_DAY = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?{_MONTH}\b|\b{_MONTH} (\d{{1,2}})\b|\b\d{{4}}-(\d\d)-(\d\d)", re.I)
+
+
+def _same_day(text: str, t: datetime) -> bool:
+    """It names this day and no other."""
+    found = {(int(n), int(m)) if m else (int(a or d), _MONTHS.index((b or c).lower()) + 1) for a, b, c, d, m, n in _DAY.findall(text)}
+    return found == {(t.day, t.month)}
 
 
 _MEET = re.compile(r"\b(?:see|meet|speak (?:to|with)|talk (?:to|with)) you (?:then|on|at|there|tomorrow|soon)\b"
@@ -127,7 +153,8 @@ def passed_on(text: str, owner: dict[str, Any] | None) -> list[str]:
     """Sentences that say we took something to the owner."""
     who = rf"the owner|our owner|my (?:boss|manager)" + (rf"|{re.escape(owner['name'])}" if owner else "")
     said = re.compile(rf"\b(?:I|we)(?:'ve|'ll|'m|'re| have| has| will| am| are| can)? (?:\w+ )?(?:pass|forward|hand|rais|rela|ask|check|tak|took|send|sent|bring|brought)\w* (?:[\w',%-]+ ){{0,9}}?(?:{who})\b", re.I)
-    return [s for s in sentences(text) if said.search(s)]
+    offer = re.compile(rf"\b(?:I|we) can\b.*\bif you\b|\b(?:{who})'s (?:\w+ )?(?:answer|decision|reply)\b", re.I)  # not done, or the way back
+    return [s for s in sentences(text) if said.search(s) and not offer.search(s)]
 
 
 def leaks(text: str, private: list[str], tools: Iterable[str], run: int = 7) -> str | None:

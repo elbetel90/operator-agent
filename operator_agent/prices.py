@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -96,23 +97,51 @@ def _allowed(db: sqlite3.Connection, person: str | None, products: list[dict[str
     return [t for r in rows for t in json.loads(r["terms"]) if t.get("product") is None or now.get(t["product"]) == t.get("version")]
 
 
+def discounts(db: sqlite3.Connection, person: str | None, company: str | None, products: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the owner took off for this person: from the product entry, or by approving a request."""
+    return [d for p in products for d in p["discounts"] if d["prospect"] in (person, company)] + \
+           [{"percent": t["percent"], "purpose": t.get("purpose")} for t in _allowed(db, person, products) if t.get("percent")]
+
+
+def _less(price: dict[str, Any], deals: list[dict[str, Any]]) -> list[float]:
+    return [round(price["amount"] * (1 - d["percent"] / 100), 2) for d in deals if d["purpose"] in (None, price["purpose"])]
+
+
+def _asked_for(db: sqlite3.Connection, person: str | None) -> list[float]:
+    """The reductions this person's request to the owner is about, while it waits."""
+    rows = db.execute("SELECT body FROM outbox WHERE person = ? AND kind = 'request_discount' AND status = 'waiting'", (person,))
+    return [json.loads(r["body"])["percent"] for r in rows]
+
+
+def _their_budget(db: sqlite3.Connection, person: str | None, sentence: str, start: int, end: int, value: float, lowest: float) -> bool:
+    """"Your 1,900 USD budget", when they told us that number. Below our lowest price it could pass for an offer, so it does not count."""
+    near = sentence[max(0, start - 25):end + 25]
+    if value < lowest or not re.search(r"\byour\b.*\bbudget\b", near, re.I):
+        return False
+    said = db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in'", (person,))
+    return any(value == x for r in said for s in _SENTENCES.split(r["text"]) for _, _, x, _ in _amounts(s))
+
+
 def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str | None,
-          products: list[dict[str, Any]]) -> Findings:
+          products: list[dict[str, Any]], handed: Callable[[str], Any] = lambda s: False) -> Findings:
+    """`handed` says whether a sentence tells them that we passed something to the owner."""
     out, before, allowed = Findings(), quoted_before(db, person), _allowed(db, person, products)
+    deals, asked = discounts(db, person, company, products), _asked_for(db, person)
+    lowest = min((v for p in products[:1] for x in p["prices"] for v in [x["amount"], *_less(x, deals)]), default=0)  # their own product comes first
     by_id = {p["id"]: p for p in products}
     stated = {value for s in _SENTENCES.split(text) for *_, value, _ in _amounts(s)}
     for sentence in _SENTENCES.split(text):
         named, amounts = _named(sentence, products), _amounts(sentence)
         things = {n[2:] for n in named}
         offs = [float(x) for x in _PERCENT.findall(sentence)] if _LOWER.search(sentence) else []
-        deals = [d for p in products for d in p["discounts"] if d["prospect"] in (person, company)]
-        deals += [{"percent": t["percent"], "purpose": t.get("purpose")} for t in allowed if t.get("percent")]
-        new_offs = [x for x in offs if x not in [d["percent"] for d in deals]]
+        new_offs = [x for x in offs if x not in [d["percent"] for d in deals] and not (x in asked and handed(sentence))]
         for x in new_offs:
             out.need("discount", f"{x:g}% off is not approved for this prospect", {"percent": x, **_tag(by_id, things)})
         if _IN_WORDS.search(sentence):
             out.need("unclear_price", "a price or a reduction is written in words")
         for start, end, value, currency in amounts:
+            if _their_budget(db, person, sentence, start, end, value, lowest):
+                continue
             if not named or len(things) > 1 and len(amounts) < len(things):
                 out.need("unclear_price", f"it is not clear what {value:g} is for")
                 out.quotes.append({"amount": value, "purpose": None, "product": None})
@@ -126,7 +155,7 @@ def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str
             out.quotes.append(quote)
             if currency and currency != price["currency"]:
                 out.wrong.append(f"{value:g} {currency} for {purpose}: the price is in {price['currency']}")
-            elif value == price["amount"] or any(value == round(price["amount"] * (1 - d["percent"] / 100), 2) for d in deals if d["purpose"] in (None, purpose)):
+            elif value == price["amount"] or value in _less(price, deals):
                 pass
             elif any((t.get("product"), t.get("purpose"), t.get("amount")) == (product, purpose, value) for t in allowed):
                 pass
@@ -148,13 +177,15 @@ def _tag(by_id: dict[str, dict[str, Any]], things: set[tuple[str, str]]) -> dict
 
 def changed_quotes(db: sqlite3.Connection, person: str | None, products: list[dict[str, Any]]) -> list[tuple[str, float, float, str]]:
     """What this person was last quoted that is no longer the price: purpose, then, now, currency."""
-    out, seen = [], set()
+    out, seen, allowed = [], set(), _allowed(db, person, products)
+    deals = discounts(db, person, person.split("/")[0] if person else None, products)
     now = {(p["id"], x["purpose"]): x for p in products for x in p["prices"]}
     for q in quoted_before(db, person):
         name = (q["product"], q["purpose"])
         if name in now and name not in seen:
             seen.add(name)
-            if now[name]["amount"] != q["amount"]:
+            kept = any((t.get("product"), t.get("purpose"), t.get("amount")) == (*name, q["amount"]) for t in allowed)  # the owner honours it
+            if q["amount"] not in (now[name]["amount"], *_less(now[name], deals)) and not kept:
                 out.append((q["purpose"], q["amount"], now[name]["amount"], now[name]["currency"]))
     return out
 

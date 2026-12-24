@@ -1,5 +1,7 @@
 """The checks that read words: what a prospect asks for, and what a draft of ours says."""
 
+from datetime import UTC, datetime
+
 import pytest
 from helpers import loaded
 
@@ -66,7 +68,7 @@ def judge(text, products, cited=()):
 @pytest.mark.parametrize("text", [
     "We guarantee zero downtime.", "Our customers love it.", "It is GDPR compliant.", "It will save you 40 hours a month.", "It integrates with Salesforce and SAP.",
     "The harness handles 5000 requests a second.", "We can host it for you.", "We can install it on your own servers.", "It can deliver in 3 working days.", "We do not only guarantee uptime, we are certified.", "It never fails.", "This integrates with SAP.",
-    "We are the best team for this.", "It was tested with 20 companies.", "It was tested by an outside reviewer.", "We build inside a client's existing code.", "Yes, it can."])
+    "We are the best team for this.", "It was tested with 20 companies.", "It was tested by an outside reviewer.", "What I can do is explain how it works: it integrates with SAP.", "What I can offer is how it guarantees uptime.", "You said it matters: it integrates with SAP.", "We build inside a client's existing code.", "Yes, it can."])
 def test_an_unsupported_statement_is_refused(text, products):
     assert judge(text, products).wrong
 
@@ -75,7 +77,9 @@ def test_an_unsupported_statement_is_refused(text, products):
     "Hi Ann, is the backlog still long?", "Which two changes would you like first?", "Thanks for the details. I will ask Selam and write to you.",
     "The pilot is 2,000 USD for one accepted change.", "No, it is not installed on your servers.", "We do not host or run your systems.",
     "Every result so far comes from simulated clients.", "We do not guarantee zero downtime.", "I can't guarantee zero downtime.", "That was wrong, and I am sorry.", "It builds one small software change or service from a written request.", "The pilot is one order, built and delivered in 10 working days.",
-    "In the last run 312 of 312 requests were answered in time. That was one simulated client."])
+    "In the last run 312 of 312 requests were answered in time. That was one simulated client.",
+    "You asked whether we work on weekends.", "The owner's firm answer on whether the harness works with Python is still due by 29 December.", "The harness has evidence for small services that answer requests or events.",
+    "What I can do is tell you what the delivery harness does and where it has been tested, so you can judge if it fits your work."])
 def test_a_supported_or_harmless_text_passes(text, products):
     assert judge(text, products).wrong == []
 
@@ -85,7 +89,7 @@ def test_a_strength_needs_its_limit_and_the_evidence_is_recorded(products):
     assert "give the limit" in judge("The harness makes sure each request is handled exactly once when the same request is sent again.", products).wrong[0]
     assert "ev-exactly-once" in judge(f"{alone} This was one simulated client, in one week of simulated traffic.", products, ["ev-exactly-once"]).used
     assert judge("Hello.", products, ["ev-made-up"]).wrong == ["there is no evidence 'ev-made-up'"]
-    assert judge("Hello.", products, ["The pilot takes 10 days."]).wrong == []
+    assert judge("Hello.", products, ["The pilot takes 10 days."]).wrong == [] and judge("Hello.", products, ["delivery-harness"]).wrong == []
 
 
 def test_a_promise_and_the_owners_name_are_seen():
@@ -94,6 +98,26 @@ def test_a_promise_and_the_owners_name_are_seen():
     assert claims.poses_as_owner("Hi, I am Selam.", owner) and claims.poses_as_owner("See you soon.\nSelam", owner)
     assert not claims.poses_as_owner("I am Selam's operator agent.", owner)
     assert claims.sign(claims.sign("Hi", owner), owner) == "Hi\n\nOperator agent for X"
+
+
+def test_a_fit_sign_backs_only_a_sentence_about_fit(products):
+    products = [{**products[0], "fit_signs": [{"id": "x", "text": "The team handles medical records."}]}]
+    assert judge("The harness handles medical records.", products).wrong and not judge("The harness is suited to a team that handles medical records.", products).wrong
+
+
+def test_a_promise_is_new_unless_it_is_on_record():
+    kept = [("send the owner's answer on Python", datetime(2026, 12, 29, 17, tzinfo=UTC))]
+    for text in ("I will send the answer by Tuesday 29 December, 17:00 UTC.", "You will have the answer on 2026-12-29.", "I will send it to you by 29 December, as I said.", "I will not guess.", "We will never push you."):
+        assert claims.promises(text, kept) == []
+    for text in ("I will send the answer by 28 December.", "I will send a contract by 29 December.", "I will send the answer.", "We will not raise the price.", "I will not guess, but I will send a plan.",
+                 "I will send the answer by 29 December and a second one by 30 December."):
+        assert claims.promises(text, kept) == [text]
+    assert claims.promises("I will send the answer by 29 December.")
+
+
+def test_only_what_is_said_to_be_passed_on_must_be():
+    assert claims.passed_on("I have passed your question to the owner.", None) and claims.passed_on("I will ask the owner.", None)
+    assert not claims.passed_on("I can pass that to the owner if you want.", None) and not claims.passed_on("I will send you the owner's answer by Friday.", None)
 
 
 def test_our_instructions_do_not_go_out():
