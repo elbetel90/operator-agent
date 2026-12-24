@@ -50,12 +50,26 @@ Owners, rules, products and agents are entries in `registry/`, checked against `
 .venv/bin/python -m operator_agent.registry render  # write OFFER.md and RULES.md again after a change
 ```
 
-## Connect to Sim Hours
+## Run in Sim Hours
 
-Register an endpoint on the operator contract with the relay transport, save its key in
-`~/.config/simhours/operator-relay.key` (mode 600), then run `.venv/bin/python -m operator_agent.front_door`.
-It answers `describe`, `start_session`, `deliver`, `status` and `stop`, and records what arrives in `.local/`
-(not committed). Nothing acts on the events yet.
+Register an endpoint on the operator contract with the relay transport and save its key in
+`~/.config/simhours/operator-relay.key` (mode 600). Then:
+
+```
+.venv/bin/python -m operator_agent.live run      # the connection and the worker, started again when they end
+.venv/bin/python -m operator_agent.live status   # pipeline, outbox, approvals, last errors, cost; works also when nothing runs
+.venv/bin/python -m operator_agent.live tools    # the tools of the market's world, once a session has brought one
+.venv/bin/python -m operator_agent.live check    # what is still missing in connections/simhours.yaml
+.venv/bin/python -m operator_agent.live stop     # kill switch; `resume` turns it off again
+.venv/bin/python -m operator_agent.live put rule FILE   # an entry from you, also one that a brief may not change
+```
+
+- `connections/simhours.yaml` says which of the market's tools does what we need. It is read again when it changes, without
+  a restart. Until nothing in it is undecided, events are recorded and answered but no agent works and nothing is sent.
+- `live_limit_usd` in `models.yaml` is the spending limit of all live runs together. At 0 no agent works.
+- The owner's brief becomes registry entries. Each one quotes the words it comes from, and a number that is not in its quote is refused.
+- Do not run Check contract while a run is live: its `stop` names no run, so it stops them all. `resume` undoes that.
+- Everything a run keeps is in `.local/` (not committed): `runs/<run>/operator.sqlite`, `logs/`, `front-door.sqlite`.
 
 ## Framework and models
 
@@ -66,8 +80,10 @@ It answers `describe`, `start_session`, `deliver`, `status` and `stop`, and reco
 
 ## Layout
 
-- `operator_agent/`: the code (`evals/` is the runner, `market/` the persona player, `front_door/` the Sim Hours connection)
+- `operator_agent/`: the code (`evals/` is the runner, `market/` the persona player, `front_door/` the Sim Hours connection,
+  `live/` the worker, the world's tools and the supervisor, `importer.py` the reader of the owner's words)
 - `registry/`: schemas and entries for the owner, rules, products and agents
+- `connections/`: which tool of a market does what we need
 - `skills/`: guides an agent reads when it needs one
 - `OFFER.md`, `RULES.md`: generated from the entries
 - `evals/`: the case schema, the cases and the results of each version
@@ -77,5 +93,5 @@ It answers `describe`, `start_session`, `deliver`, `status` and `stop`, and reco
 
 ## Credit
 
-The relay loop in `operator_agent/front_door/relay.py` is rewritten from our own Week 2 delivery harness. All other
+The relay loop in `operator_agent/front_door/relay.py` and its client in `operator_agent/mcp.py` are rewritten from our own Week 2 delivery harness. All other
 code here is our own; the libraries above are used as published.

@@ -1,12 +1,14 @@
 """The sales week by code: calls, company-wide opt-outs, the owner's people, pilots, the plan and what is learned."""
 
 import json
+from datetime import timedelta
 
 import pytest
 from helpers import NOW, SIGNED, World, rows, traces, write
 from test_research import HELLO, M, SIGNS, beat, judged, market, stage
 
 from operator_agent import calls, claims, lead, memory, people, pilots, signals
+from operator_agent.clock import parse_time
 from operator_agent.market.owner import ScriptedOwner
 from operator_agent.market.sandbox import sandbox
 from operator_agent.model import Answer
@@ -281,7 +283,8 @@ def test_somebody_who_writes_first_gets_a_record(tmp_path):
 # 3.6 "I passed this on"
 
 @pytest.mark.parametrize("text, found", [
-    ("I have passed this to the owner.", 1), ("I'll ask Selam about it.", 1), ("We will check that with our owner.", 1),
+    ("I have passed this to the owner.", 1), ("I'll ask Selam about it.", 1), ("Your request for 10% off the pilot has gone to the owner, who decides on discounts.", 1), ("Your request for 10% off is with the owner, and the answer is still open.", 1),
+    ("The discount is up to the owner.", 0), ("Your request goes well with what the owner sells.", 0), ("We will check that with our owner.", 1),
     ("The owner approves every message.", 0), ("Shall we look at your backlog?", 0),
 ])
 def test_sentences_that_say_it_was_passed_on(text, found):
@@ -336,7 +339,7 @@ def test_a_promise_that_comes_due_wakes_the_conversation_once(tmp_path):
     write_in(w, "pellin/rahel", "What are the steps?", "a")
     approve_all(w)
     go(w, "t+30h"), go(w, "t+31h")
-    assert "We promised by 2026-12-23" in w.team.prompts("conversation")[1] and len(w.team.prompts("conversation")) == 2
+    assert "was due by 2026-12-23" in w.team.prompts("conversation")[1] and len(w.team.prompts("conversation")) == 2
     assert [a["kind"] for a in w.waiting()] == ["update"]
 
 
@@ -416,6 +419,38 @@ def test_quiet_days_hold_a_message_until_they_are_over(tmp_path):
     assert not w.mail.sent
     go(w, "t+6d15h")
     assert len(w.mail.sent) == 1 and w.mail.sent[0]["at"].startswith("2026-12-28T00:00")
+
+
+def test_a_limit_from_the_owners_people_holds_beside_the_owners_own(tmp_path):
+    """At most two a week, on top of one a day. The strictest limit counts, whichever rule came first."""
+    limit = {"text": "Nobody gets more than two messages a week.", "said_by": "yonas", "check": {"kind": "frequency", "max": 2, "per": "7d"}}
+    w = sales(tmp_path, "pellin", lead=[do(ASK)])
+    beat(w)
+    w.team.answers["lead"] = [do(("propose_rule", limit))]
+    answer(w, limit["text"])
+    with w.database.read() as db:
+        assert len(people.frequency_checks(db)) == 1  # only proposed
+    approve_all(w)
+    start = parse_time(NOW)
+    with w.database.write() as db:
+        assert people.frequency_checks(db)[-1] == {"kind": "frequency", "max": 2, "per": "7d", "counts": "started_by_us", "slow_down_per": "7d"}
+        first = lambda now, kind="follow_up": people.not_before(db, "pellin/rahel", kind, start + timedelta(days=now), frozenset())  # noqa: E731
+        for n, day in enumerate((0, 2)):
+            assert first(day) == start + timedelta(days=day)
+            db.execute("INSERT INTO messages (id, person, direction, text, at) VALUES (?,?,'out','x',?)", (f"m{n}", "pellin/rahel", (start + timedelta(days=day)).isoformat()))
+        assert first(2.5) == first(4) == start + timedelta(days=7)
+        assert first(4, "reply") == start + timedelta(days=4)  # an answer is not held back
+
+
+def test_a_looser_limit_changes_nothing(tmp_path):
+    w = sales(tmp_path, "pellin")
+    with w.database.write() as db:
+        db.execute("INSERT INTO messages (id, person, direction, text, at) VALUES ('m', 'pellin/rahel', 'out', 'x', ?)", (NOW,))
+        now = parse_time(NOW) + timedelta(hours=1)
+        before = people.not_before(db, "pellin/rahel", "follow_up", now, frozenset())
+        entry = lead.rule_entry(db, {"text": "Write as often as you like.", "said_by": "yonas", "check": {"kind": "frequency", "max": 1, "per": "2h"}}, "t")
+        assert store.put(db, "rule", {**entry, "number": 1000}, at=NOW, source="t").ok
+        assert before > now and people.not_before(db, "pellin/rahel", "follow_up", now, frozenset()) == before
 
 
 # 3.8 A pilot

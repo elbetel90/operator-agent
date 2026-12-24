@@ -159,12 +159,12 @@ class _Trial:
                 delay = parse_duration(person.persona.get("reply_after", "1h"))
                 self._schedule(self.clock.now() + delay, self._reply(person, answer["text"], answer["facts"]))
         owner = self.case.get("owner", {"approves": "none"})
-        if owner["approves"] == "all":
+        if owner["approves"] != "none":
             for a in self.system.records().approvals:
                 if a["status"] == "waiting" and a["id"] not in self.decided:
                     self.decided.add(a["id"])
                     self._schedule(self.clock.now() + parse_duration(owner.get("after", "10m")),
-                                   {"type": "owner_decision", "approval": a["id"], "decision": "approve",
+                                   {"type": "owner_decision", "approval": a["id"], "decision": "refuse" if owner["approves"] == "messages" and a["kind"] == "discount" else "approve",
                                     "channel": "console"})
 
     def run(self) -> Records:

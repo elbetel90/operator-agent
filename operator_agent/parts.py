@@ -16,6 +16,7 @@ _IDS = {"type": "array", "items": _TEXT}
 _WHEN = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$"}
 
 _THEIRS = {**_TEXT, "description": "copied word for word from the message you are answering"}
+_SPAN = {"type": "string", "pattern": r"^[1-9]\d*[dh]$"}
 _HOUR = {"type": "string", "pattern": r"^([01]\d|2[0-3]):[0-5]\d$"}
 MEASURES = ("replies", "people_who_reply", "first_messages_sent", "calls_booked", "qualified_calls", "pilots_ordered", "opt_outs")
 
@@ -46,6 +47,8 @@ TOOLS: dict[str, Tool] = {
         {"text": _TEXT, "said_by": _TEXT}, {"check": {"oneOf": [
             _args({"kind": {"const": "quiet"}}, {"weekdays": {"type": "array", "items": {"type": "integer"}, "description": "days without messages, Monday is 0"},
                                                  "from": _HOUR, "to": {**_HOUR, "description": "no messages from `from` until `to`, UTC"}}),
+            _args({"kind": {"const": "frequency"}, "max": {"type": "integer", "minimum": 1}, "per": {**_SPAN, "description": "at most `max` messages to one person in this time, such as 7d. It comes on top of the limits that stand, so the strictest one counts"}},
+                  {"counts": {"enum": ["started_by_us", "all"], "description": "all: an answer to their message is held back too"}}),
             _args({"kind": {"const": "tiers"}, "tiers": {"type": "object", "description": "an action's name and wait or never", "additionalProperties": {"enum": ["wait", "never"]}}})]}})),
     "record_forecast": Tool("Record a number you expect to happen from now until a time. Code counts it then.",
                             _args({"measure": {"enum": list(MEASURES)}, "expected": {"type": "number", "minimum": 0}, "due": _WHEN})),

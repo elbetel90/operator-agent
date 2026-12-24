@@ -1,0 +1,54 @@
+# Which tool of the market does what we need. Read again whenever it changes, without a restart.
+# `python -m operator_agent.live tools` lists the market's real tools; `... check` says what is still missing here.
+#
+# An operation is one of
+#   {tool: name, args: {their_field: $ours}, ...}   call this tool
+#   local                                           keep it in our own records only
+#   null                                            not decided yet; the worker waits until no operation is null
+# In `args`, "$name" is one of our values and anything else is sent as it is. A value we do not have is left out.
+#   sends:    $key $to $id $kind $text $slot $amount $offer_version $sender $fields      records: $key $id and the record's own fields
+# Besides `tool` and `args` an operation may have
+#   id: path          where the answer holds their own id           list: path      where it holds the rows
+#   fields: {ours: path}   what to read from each row or answer     values: {field: {from: to}}   translate values
+#   where: {path: $key}    which row is meant (find)                refused: [codes]   answers that mean a clear no
+#   repeat_safe: true      they treat the same key as one call      only: {field: [values]}   records worth showing
+#   refused_when: {path: value}  a normal answer that means no       said: path   an answer that comes back at once
+#   next: path             where the answer holds $cursor for the next page (directory.list)
+# Nothing in this file is a business rule or a price.
+
+door:               # where start_session holds the address and the pass; the first path that is there counts
+  url: [world.mcp_url, world.mcp.url, world.url, mcp.url]
+  headers: [world.headers, world.mcp.headers, mcp.headers]
+  token: [world.token, world.mcp_token, world.bearer, world.agent_token, world.access_token, token]
+
+clock: null         # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
+
+operations:
+  directory.list: null    # fields: address, name, role, company, company_id and person_id if they have ids, and card.<anything> about the company
+  mail.send: null
+  mail.find: null         # `local` when mail.send is repeat_safe
+  calendar.free: null     # fields: slot
+  calendar.send: null
+  calendar.find: null
+  orders.send: null       # "...": $fields puts the order's own fields in
+  orders.find: null
+  orders.status: null     # fields: state, note, release
+  pipeline.put: null
+  approvals.put: null
+  people.question: null   # to one of the owner's people
+  people.report: null     # to the owner
+  people.notice: null
+  people.pilot_order: null  # an order the owner carries out
+  people.find: null
+
+events: {}
+# their kind: {type: ours, fields: {ours: path in the payload}, values: {...}, set: {ours: constant}}
+#   type reply:           address, text
+#   type owner_says:      text                         free words of the owner: changes in them become entries
+#   type owner_decision:  approval (or `their_approval`), decision (approve, refuse, edit, rewrite), text, why
+#   type people_answer:   from, text, question (or `their_question`)
+#   type order_update:    order, state, note
+#   type ignore:          nothing to do
+# Only what stands here gives an event the owner's authority. A payload cannot.
+
+polls: []           # for what has to be fetched: {tool, args, list: path, id: [paths], kind: their kind, at: path, every: 60}

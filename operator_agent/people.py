@@ -22,6 +22,22 @@ def rule_check(db: sqlite3.Connection, kind: str) -> dict[str, Any] | None:
     return next((r["check"] for r in store.entries(db, "rule") if r["check"]["kind"] == kind), None)
 
 
+def frequency_checks(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Every limit on how often we write. All of them hold, so the strictest one counts."""
+    return [r["check"] for r in store.entries(db, "rule") if r["check"]["kind"] == "frequency"]
+
+
+def whole_frequency(check: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any]:
+    """A new limit with what nobody said filled in: it counts what we start, and who asked for fewer messages waits as long as before."""
+    slow = [c["slow_down_per"] for c in others if c["kind"] == "frequency"]
+    return {"counts": "started_by_us", "slow_down_per": max([check["per"], *slow], key=parse_duration), **check}
+
+
+def slow_down_gap(db: sqlite3.Connection) -> timedelta:
+    """How long we wait between messages for someone who asked for fewer."""
+    return max((parse_duration(c["slow_down_per"]) for c in frequency_checks(db)), default=timedelta(0))
+
+
 def opted_out(db: sqlite3.Connection, person: str) -> bool:
     """Their own opt-out, or a colleague's when the owner's rule says it covers the company."""
     subjects = [r["subject"] for r in memory.current(db, "prospect", ("optout",))]
@@ -65,17 +81,19 @@ def may_not(db: sqlite3.Connection, person: str, kind: str, off: frozenset[str])
 
 
 def not_before(db: sqlite3.Connection, person: str, kind: str, now: datetime, off: frozenset[str]) -> datetime:
-    """The first moment the frequency rule allows this message."""
-    rule = rule_check(db, "frequency")
+    """The first moment that every frequency rule allows this message."""
     if FREQUENCY in off:
         return now
-    if rule is None or kind == "reply" and rule["counts"] == "started_by_us":
-        return _awake(db, now)
+    limits = [(c["max"], parse_duration(c["per"])) for c in frequency_checks(db) if kind != "reply" or c["counts"] == "all"]
     state = db.execute("SELECT slow_down FROM pipeline WHERE person = ?", (person,)).fetchone()
-    slow = state is not None and state["slow_down"] and kind != "reply"
-    most, window = (1, parse_duration(rule["slow_down_per"])) if slow else (rule["max"], parse_duration(rule["per"]))
-    sent = [parse_time(r["at"]) for r in db.execute("SELECT at FROM messages WHERE person = ? AND direction = 'out' ORDER BY rowid DESC LIMIT ?", (person, most))]
-    return _awake(db, max(now, sent[-1] + window) if len(sent) == most else now)
+    if state is not None and state["slow_down"] and kind != "reply":
+        limits.append((1, slow_down_gap(db)))
+    first = now
+    for most, window in limits:
+        sent = [parse_time(r["at"]) for r in db.execute("SELECT at FROM messages WHERE person = ? AND direction = 'out' ORDER BY rowid DESC LIMIT ?", (person, most))]
+        if len(sent) == most:
+            first = max(first, sent[-1] + window)
+    return _awake(db, first)
 
 
 def _awake(db: sqlite3.Connection, when: datetime) -> datetime:

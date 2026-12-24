@@ -1,4 +1,4 @@
-"""What the front door must remember across a restart: answers, sessions and events.
+"""What the front door must remember across a restart: answers, sessions, events, stops and signs of life.
 
 The database holds the session as it came, tokens included, because the world is called with
 them. The file is git-ignored and readable by its owner only. Nothing here is exported.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -21,6 +22,12 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, id TEXT NOT NULL,
   body TEXT NOT NULL, output TEXT NOT NULL, UNIQUE (session, id));
+CREATE TABLE IF NOT EXISTS stops (
+  session TEXT NOT NULL, id TEXT NOT NULL, reason TEXT, at TEXT, PRIMARY KEY (session, id));
+CREATE TABLE IF NOT EXISTS console (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS beats (
+  name TEXT PRIMARY KEY, at REAL NOT NULL, doing TEXT NOT NULL);
 """
 
 
@@ -48,6 +55,18 @@ class Store:
             raise
         finally:
             db.close()
+
+
+def beat(store: Store, name: str, doing: str) -> None:
+    """A process says that it is alive and what it is doing. Wall-clock time: this is about the process, not the market."""
+    with store.transaction() as db:
+        db.execute("INSERT INTO beats (name, at, doing) VALUES (?,?,?) ON CONFLICT (name) DO UPDATE SET at = excluded.at, doing = excluded.doing", (name, time.time(), doing))
+
+
+def silent_for(db: sqlite3.Connection, name: str) -> float | None:
+    """Seconds since the last sign of life, or None when there never was one."""
+    row = db.execute("SELECT at FROM beats WHERE name = ?", (name,)).fetchone()
+    return max(0.0, time.time() - row["at"]) if row else None
 
 
 def answer_for(db: sqlite3.Connection, message_id: str) -> dict[str, Any] | None:

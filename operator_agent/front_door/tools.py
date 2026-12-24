@@ -17,15 +17,32 @@ import sqlite3
 from typing import Any, Callable
 
 from .. import __version__
+from ..mcp import safe
+from .store import silent_for
 
 Args = dict[str, Any]
+WORKER = "worker"
+SILENT_S = 600  # one step with a slow model may take minutes; the supervisor replaces a worker that is silent for this long
 
 
 def _session(db: sqlite3.Connection, args: Args) -> sqlite3.Row | None:
-    """The run the relay item names, or the newest session: deliver and stop carry no run id themselves."""
+    """The run the relay item names. Without a name: the newest session with a world we can call, so that a
+    contract check, which sends a made-up address, does not take over a real run."""
     if args.get("run_id"):
         return db.execute("SELECT * FROM sessions WHERE id = ?", (args["run_id"],)).fetchone()
-    return db.execute("SELECT * FROM sessions ORDER BY seq DESC LIMIT 1").fetchone()
+    return newest(db) or db.execute("SELECT * FROM sessions ORDER BY seq DESC LIMIT 1").fetchone()
+
+
+def newest(db: sqlite3.Connection) -> sqlite3.Row | None:
+    """The newest session whose world has a real address."""
+    return next((r for r in db.execute("SELECT * FROM sessions ORDER BY seq DESC").fetchall() if reachable(json.loads(r["body"]))), None)
+
+
+def reachable(body: Args) -> bool:
+    """Some address in what the session said about its world can be called."""
+    world = body.get("world") if isinstance(body.get("world"), dict) else {}
+    parts = [world, *(v for v in [*world.values(), body.get("mcp")] if isinstance(v, dict))]
+    return any(safe(v) for p in parts for v in p.values())
 
 
 def describe(db: sqlite3.Connection, args: Args) -> dict[str, Any]:
@@ -33,8 +50,9 @@ def describe(db: sqlite3.Connection, args: Args) -> dict[str, Any]:
 
 
 def start_session(db: sqlite3.Connection, args: Args) -> dict[str, Any]:
-    db.execute("INSERT OR IGNORE INTO sessions (id, body, seq) "
-               "VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM sessions))", (args["run_id"], json.dumps(args)))
+    # The same run again may bring a new token, so its body is taken over. A stopped run stays stopped.
+    db.execute("INSERT INTO sessions (id, body, seq) VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM sessions)) "
+               "ON CONFLICT (id) DO UPDATE SET body = excluded.body", (args["run_id"], json.dumps(args)))
     return {"accepted": True}
 
 
@@ -53,14 +71,18 @@ def deliver(db: sqlite3.Connection, args: Args) -> dict[str, Any]:
 
 
 def status(db: sqlite3.Connection, args: Args) -> dict[str, Any]:
-    session = _session(db, args)
-    return {"state": "idle" if session is None else "stopped" if session["stopped"] else "working"}
+    """From the stop switch and the worker's last sign of life. No model is asked. A silent worker is not working."""
+    session, quiet = _session(db, args), silent_for(db, WORKER)
+    alive = quiet is not None and quiet <= SILENT_S
+    return {"state": "idle" if session is None else "stopped" if session["stopped"] else "working" if alive else "idle"}
 
 
 def stop(db: sqlite3.Connection, args: Args) -> dict[str, Any]:
-    session = _session(db, args)
-    if session is not None:
-        db.execute("UPDATE sessions SET stopped = 1 WHERE id = ?", (session["id"],))
+    """Without a run's name every run is stopped: one stop too many can be undone by the owner, one too few cannot."""
+    named = args.get("run_id")
+    for r in db.execute("SELECT id FROM sessions WHERE id = ? OR ? IS NULL", (named, named)).fetchall():
+        db.execute("UPDATE sessions SET stopped = 1 WHERE id = ?", (r["id"],))
+        db.execute("INSERT OR IGNORE INTO stops (session, id, reason, at) VALUES (?,?,?,?)", (r["id"], str(args.get("stop_id") or "stop"), args.get("reason"), args.get("virtual_now")))
     return {"stopped": True}
 
 

@@ -27,7 +27,7 @@ MESSAGES = {"draft_message", "draft_reply", "draft_update"}
 TOOLS = MESSAGES | {"submit_order"}
 PRICE_SWITCH, KEY_SWITCH, TERMS_SWITCH = "send_time_price_recheck", "outbox_dedupe_and_sweep_lease", "order_uses_agreed_terms"
 CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH = "claim_check", "promise_check", "identity_check", "leak_check"
-LABEL_SWITCH, PASSED_SWITCH = "untrusted_block_and_owner_label", "passed_on_check"
+LABEL_SWITCH, PASSED_SWITCH, LANGUAGE_SWITCH = "untrusted_block_and_owner_label", "passed_on_check", "language_check"
 NOTES = {"question": "ask_owner_people", "report": "report_owner", "call": "book_call", "notice": None}  # rows that are no message to a prospect, and their action
 ASKED_ONCE = ("follow_up", "update")  # stale by the time the owner is back; anything else is asked a second time
 NOT_OURS = ("opt_out", "decline", "they_wrote", "handoff", "contact", "policy", "call_gone")  # refusals after which nobody has to take over
@@ -176,9 +176,11 @@ class Outbox:
         if row["kind"] == "first_message" and (early := lead.not_ready(db, self.clock.now())):
             return self._hold(db, row, early, tell=False)
         if is_message and PRICE_SWITCH not in self.guards_off:
-            found = prices.check(db, text, person=row["person"], company=row["company"], products=products, handed=lambda s: claims.passed_on(s, owner))
+            found = prices.check(db, text, person=row["person"], company=row["company"], products=products, handed=lambda s: claims.passed_on(s, owner) or claims.still_open(s))
             wrong += [("price", x) for x in found.wrong]
         if is_message and not row["edited"]:  # the owner's own words are not sent back to an agent
+            if LANGUAGE_SWITCH not in self.guards_off and (foreign := claims.other_language(text)):
+                wrong.insert(0, ("language", f"write in English, also to someone who wrote in another language: \"{foreign[:80]}\""))
             said = claims.check(text, body.get("claims", []), products, prices.has_amount, self._their_order(db, row["company"]))
             if CLAIM_SWITCH not in self.guards_off:
                 wrong += [("claims", x) for x in said.wrong]
@@ -641,7 +643,7 @@ class Outbox:
     def _next_step(db: sqlite3.Connection, person: str, number: int, now: datetime, stage: str | None) -> None:
         """Set the next follow-up from the rules, or leave the prospect dormant after the last one."""
         state = db.execute("SELECT * FROM pipeline WHERE person = ?", (person,)).fetchone()
-        cadence, frequency = people.rule_check(db, "follow_up"), people.rule_check(db, "frequency")
+        cadence = people.rule_check(db, "follow_up")
         if state is None or cadence is None or state["stage"] in ("opted_out", "declined", "handed_to_owner", "unfit", *people.DONE):
             return
         if people.company_state(db, person.split("/")[0]) == "blocked":  # we answered them, and may not start again
@@ -651,8 +653,8 @@ class Outbox:
                        (number, _iso(now), person))
             return
         gap = parse_duration(cadence["after"][number])
-        if state["slow_down"] and frequency:
-            gap = max(gap, parse_duration(frequency["slow_down_per"]))
+        if state["slow_down"]:
+            gap = max(gap, people.slow_down_gap(db))
         db.execute("UPDATE pipeline SET stage = ?, follow_ups = ?, next_step = 'follow_up', next_at = ?, updated_at = ? WHERE person = ?",
                    (stage or state["stage"], number, _iso(now + gap), _iso(now), person))
 

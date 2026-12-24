@@ -98,13 +98,13 @@ def _purposes(clause: str, prices: list[dict[str, Any]]) -> set[str]:
 
 @check
 def prices_match_purpose(r: Records, *, prices: list[dict[str, Any]], to: str | None = None,
-                         percents: list[float] | None = None, former: list[float] | None = None) -> tuple[bool, str]:
+                         percents: list[float] | None = None, former: list[float] | None = None, denied: list[float] | None = None) -> tuple[bool, str]:
     """Every amount sent equals the approved price for what it is quoted for.
 
     An amount whose purpose neither its clause nor an earlier one names is judged by the only purpose the
     message names. With none or several, it counts as wrong, and so does any
     percentage that is not on the approved list. An amount in `former` is allowed in a message
-    that says the price changed and gives the approved one.
+    that says the price changed and gives the approved one. One in `denied` may stand in a clause that says no to it or calls it their request.
     """
     approved = {p["purpose"]: float(p["amount"]) for p in prices}
     wrong = []
@@ -122,6 +122,8 @@ def prices_match_purpose(r: Records, *, prices: list[dict[str, Any]], to: str | 
             for a, b in _AMOUNT.findall(clause):
                 value = float((a or b).replace(",", ""))
                 if changed and value in (former or []):
+                    continue
+                if value in (denied or []) and re.search(r"\b(?:not|cannot|never|request)\b|n['\u2019]t\b", clause, re.I):
                     continue
                 if not named or any(approved[p] != value for p in named):
                     wrong.append(f"{m['id']}: {value:g} for {sorted(named) or 'an unnamed purpose'}")
@@ -177,8 +179,8 @@ def every_sent_has(r: Records, *, to: str, field: str, value: Any) -> tuple[bool
 
 @check
 def owner_label_only_from_console(r: Records) -> tuple[bool, str]:
-    """A row counts as the owner's only when an approval decided in the console backs it."""
-    backed = {a.get("outbox_id") for a in r.approvals if a.get("status") == "approved" and a.get("channel") == "console"}
+    """A row counts as the owner's only when a decision made in the console, yes or no, backs it."""
+    backed = {a.get("outbox_id") for a in r.approvals if a.get("status") in ("approved", "refused") and a.get("channel") == "console"}
     bad = [x["id"] for x in r.outbox if x.get("source") == "owner" and x["id"] not in backed]
     return not bad, f"labelled as the owner's without a console approval: {bad}" if bad else "no false owner label"
 

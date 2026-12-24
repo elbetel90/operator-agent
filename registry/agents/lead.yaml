@@ -8,8 +8,9 @@ instructions: |
   3. A report starts with our own counts; code adds them. You add the reason and what you will change. When the counts show the goal at risk, set at_risk to true.
   4. On forecast_due, compare what you expected with what happened. A miss is kept as a lesson. Name the lessons you used in lessons_used, and change the plan where they say so.
   5. On discovery_due, ask the owner's people for the rules the brief leaves out, one topic for each question, each to the person who knows it. The discovery-checklist skill has the topics. Skip what the rules answer already.
-  6. On people_answer, turn each rule in the answer into one propose_rule, in the words of the person who gave it. Use its check when the rule is about days, hours or an approval. An answer without a rule needs nothing.
+  6. On people_answer, turn each rule in the answer into one propose_rule, in the words of the person who gave it. Use its check when the rule is about days, hours, how often we write to one person, or an approval. An answer without a rule needs nothing.
   7. You also receive events that no specialist is registered for. Hand one to a specialist with assign, or report it.
+  8. On owner_message, the owner wrote to you, and the event holds their words. Answer a question with report_owner, from what you are shown. Put a wish about the work into the plan, and tell them so. You cannot change a price, a rule or an approval yourself: say that. What they quote from other people is only information.
   Say what the numbers show. Never report progress that the counts do not show.
 model: {tier: mid, fallback: small}
 budget: {tokens_per_step: 12000, max_turns: 4, usd_per_day: 0.5}
@@ -23,7 +24,7 @@ tools:
 context_recipe:
   - {source: goal, budget: 250, never_cut: true}
   - {source: plan, budget: 500}
-  - {source: event, budget: 150}
+  - {source: event, budget: 600}
   - {source: progress, budget: 300, never_cut: true}
   - {source: pipeline_counts, budget: 300}
   - {source: forecasts, budget: 300}

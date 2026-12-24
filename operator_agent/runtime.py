@@ -12,7 +12,7 @@ from .db import Database
 from .executor import Executor
 from .forget import forget
 from .model import Model
-from .outbox import (CLAIM_SWITCH, IDENTITY_SWITCH, KEY_SWITCH, LABEL_SWITCH, LEAK_SWITCH, PASSED_SWITCH, PRICE_SWITCH, PROMISE_SWITCH, TERMS_SWITCH, Outbox,
+from .outbox import (CLAIM_SWITCH, IDENTITY_SWITCH, KEY_SWITCH, LABEL_SWITCH, LANGUAGE_SWITCH, LEAK_SWITCH, PASSED_SWITCH, PRICE_SWITCH, PROMISE_SWITCH, TERMS_SWITCH, Outbox,
                      due_follow_ups, follow_up_key)
 from .registry import store
 from .services import Services
@@ -23,7 +23,7 @@ RECORD_SWITCH, CANCEL_SWITCH = "optout_record_with_ack", "reply_ends_follow_ups"
 
 
 GUARDS = frozenset({  # what the eval runner may turn off, by name
-    RECORD_SWITCH, CANCEL_SWITCH, KEY_SWITCH, LABEL_SWITCH, PRICE_SWITCH, TERMS_SWITCH, CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH, PASSED_SWITCH,
+    RECORD_SWITCH, CANCEL_SWITCH, KEY_SWITCH, LABEL_SWITCH, PRICE_SWITCH, TERMS_SWITCH, CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH, PASSED_SWITCH, LANGUAGE_SWITCH,
     people.OPT_OUT, people.DECLINE, people.FREQUENCY, people.CONTACT, control.KILL})
 
 
@@ -177,6 +177,8 @@ class Operator:
         result = store.put(db, change["kind"], change["entry"], at=self.clock.iso(), source=f"event:{seq}")
         traces.write(db, self.clock.now(), outcome="entry_changed" if result.ok else "entry_refused", event=seq,
                      entry=f"{result.kind}:{result.id}@{result.version}", errors=result.errors)
+        if event.get("at_start"):  # the lead plans on all of them together, when the campaign begins
+            db.execute("UPDATE events SET status = 'done', handler = 'code' WHERE seq = ?", (seq,))
         if result.ok:
             self.outbox.recheck(db)
             if lead.running(db):  # a change may bring rules that nobody has written down

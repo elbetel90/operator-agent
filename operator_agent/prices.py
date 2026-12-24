@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .clock import parse_time
+
 _NUMBER = r"\d[\d,]*(?:\.\d+)?"
 _SIGNS = {"$": "USD", "€": "EUR", "£": "GBP", "dollar": "USD", "buck": "USD", "euro": "EUR", "pound": "GBP"}
 _CODES = r"USD|EUR|GBP|CHF|CAD|AUD|ETB|KES"
@@ -113,6 +115,13 @@ def asked_for(db: sqlite3.Connection, person: str | None) -> list[float]:
     return [json.loads(r["body"])["percent"] for r in rows]
 
 
+def said_no(db: sqlite3.Connection, person: str | None, percent: float) -> bool:
+    """The owner refused as much or less for them before, or refused something and they have not written since."""
+    rows = db.execute("SELECT o.body, a.decided_at FROM approvals a JOIN outbox o ON o.id = a.outbox WHERE o.person = ? AND o.kind = 'request_discount' AND a.status = 'refused'", (person,)).fetchall()
+    heard = max((parse_time(r["at"]) for r in db.execute("SELECT at FROM messages WHERE person = ? AND direction = 'in'", (person,))), default=None)
+    return any(percent >= json.loads(r["body"])["percent"] or heard is None or heard <= parse_time(r["decided_at"]) for r in rows)
+
+
 def _their_budget(db: sqlite3.Connection, person: str | None, sentence: str, start: int, end: int, value: float, lowest: float) -> bool:
     """"Your 1,900 USD budget", when they told us that number. Below our lowest price it could pass for an offer, so it does not count."""
     near = sentence[max(0, start - 25):end + 25]
@@ -124,7 +133,7 @@ def _their_budget(db: sqlite3.Connection, person: str | None, sentence: str, sta
 
 def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str | None,
           products: list[dict[str, Any]], handed: Callable[[str], Any] = lambda s: False) -> Findings:
-    """`handed` says whether a sentence tells them that we passed something to the owner."""
+    """`handed` says whether a sentence tells them that the owner has their request and has not decided."""
     out, before, allowed = Findings(), quoted_before(db, person), _allowed(db, person, products)
     deals, asked = discounts(db, person, company, products), asked_for(db, person)
     lowest = min((v for p in products[:1] for x in p["prices"] for v in [x["amount"], *_less(x, deals)]), default=0)  # their own product comes first

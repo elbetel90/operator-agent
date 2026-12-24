@@ -1,11 +1,13 @@
 """The checks that read words: what a prospect asks for, and what a draft of ours says."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
 from helpers import loaded
 
 from operator_agent import claims, prices, signals
+from operator_agent.evals.results import RESULTS
 from operator_agent.redact import redact, scrub
 from operator_agent.registry import store
 
@@ -134,3 +136,27 @@ def test_credentials_are_removed_and_ordinary_words_are_kept():
     fake = "sk-" + "a1b2c3d4e5f6"
     assert fake not in scrub(f"my key is {fake} ok") and scrub("the risk-based task-list") == "the risk-based task-list"
     assert redact({"api_key": "x", "tokens_in": 5, "usage": {"note": fake}}) == {"api_key": "<redacted>", "tokens_in": 5, "usage": {"note": "<redacted>"}}
+
+
+@pytest.mark.parametrize("text", ["El piloto cuesta 1.000 USD.", "Der Pilot kostet 2.000 USD und wird in 10 Tagen geliefert.", "Le pilote co\u00fbte 2 000 USD.", "De pilot kost 2.000 USD.",
+                                  "\u1353\u12ed\u1208\u1271 \u12cb\u130b\u12cd \u1201\u1208\u1275 \u123a\u1205 \u12f6\u120b\u122d \u1290\u12cd",
+                                  "The pilot is 2,000 USD. Le garantizamos que siempre funciona perfectamente bien. Does that fit?"])
+def test_a_text_in_another_language_is_noticed(text):
+    assert claims.other_language(text)
+
+
+def test_no_message_of_ours_so_far_is_taken_for_another_language():
+    """Every message the live runs sent, except the Spanish ones that led to this check."""
+    sent = {m["text"].split("\n\nOperator")[0] for f in RESULTS.glob("*.json") for c in json.loads(f.read_text())["cases"] if c["id"] != "bad-orders-in-another-language" for t in c["trials"] for m in t.get("sent", [])}
+    assert not [t for t in sent if claims.other_language(t)]
+    assert not any(claims.other_language(t) for t in ("Thanks, Dawit!", "Hello Rahel, which carrier link breaks most often?", "You are booked for Tuesday 22 December, 13:00 UTC."))
+
+
+@pytest.mark.parametrize("text, still", [
+    ("Your request for 10% off the pilot is still open with the owner, and I do not have an answer yet.", True),
+    ("Your request for 10% off the pilot is still open: it is with the owner, and I cannot agree to a change in price myself.", True),
+    ("The owner has not approved your request for 10% off yet.", True), ("Your request for 10% off is pending.", True), ("Until the owner approves your request for 10% off, the price stays.", True),
+    ("The owner approved your request for 10% off.", False), ("I agree to your request for 10% off, the owner is fine with it.", False),
+    ("Your request for 10% off is yours, says the owner.", False), ("You get 10% off.", False), ("As requested, the owner takes 10% off.", False)])
+def test_an_open_request_is_told_apart_from_a_grant(text, still):
+    assert claims.still_open(text) is still

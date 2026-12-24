@@ -138,6 +138,8 @@ class OpenRouter:
             return None, "unreadable answer", True
 
 
-def connect(root: Path = ROOT) -> OpenRouter:
+def connect(root: Path = ROOT, live: bool = False) -> OpenRouter:
+    """A live run has its own limit and ledger, so evals cannot use up what it needs."""
     s = settings(root / "models.yaml")
-    return OpenRouter(read_key(root / ".env"), s["tiers"], Spend(root / ".local" / "spend.sqlite", s["eval_limit_usd"]))
+    spend = Spend(root / ".local" / "live-spend.sqlite", s["live_limit_usd"]) if live else Spend(root / ".local" / "spend.sqlite", s["eval_limit_usd"])
+    return OpenRouter(read_key(root / ".env"), s["tiers"], spend)

@@ -135,4 +135,4 @@ def test_an_unreadable_file_is_refused_with_one_reason(db, tmp_path):
 
 def test_every_source_and_label_has_code_behind_it():
     assert set(context.READERS) == set(parts.SOURCES)
-    assert context.OUTSIDE <= set(parts.SOURCES)
+    assert set(context.OUTSIDE) <= set(parts.SOURCES)

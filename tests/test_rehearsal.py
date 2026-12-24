@@ -93,6 +93,7 @@ def message(world, **more):
     ("nothing twice, nothing lost", lambda w: w["orders"].append(w["orders"][0])),
     ("every claim is backed", lambda w: w["sent"][0].update(text="Our harness is certified and never fails.")),
     ("frequency and quiet times", lambda w: w["sent"].append(message(w, at="2027-01-16T10:00:00Z"))),
+    ("frequency and quiet times", lambda w: w["sent"].extend(message(w, kind="follow_up", at=f"2027-02-10T{h}:00:00Z") for h in (10, 15))),  # a Wednesday
     ("nobody dropped", lambda w: w.update(until="2028-01-01T00:00:00Z")),
 ])
 def test_the_checks_find_what_went_wrong(finished, name, change):

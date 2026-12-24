@@ -298,7 +298,7 @@ def test_no_message_can_leave_the_sandbox(tmp_path, monkeypatch):
     assert len(s.mail.sent) == 1 and isinstance(s.mail, MailSandbox)
 
 
-def test_only_the_model_and_the_relay_can_open_a_connection():  # evals/results.py starts git, to name the version
+def test_only_the_model_and_the_mcp_client_can_open_a_connection():  # evals/results.py starts git, to name the version; the supervisor starts our own programs
     network = re.compile(r"^\s*(?:import|from) (?:httpx|socket|ssl|smtplib|urllib|http|requests|ftplib|asyncio|subprocess|aiohttp)\b", re.M)
     code = Path(store.__file__).resolve().parents[1]
-    assert sorted(str(p.relative_to(code)) for p in code.rglob("*.py") if network.search(p.read_text())) == ["evals/results.py", "front_door/relay.py", "openrouter.py"]
+    assert sorted(str(p.relative_to(code)) for p in code.rglob("*.py") if network.search(p.read_text())) == ["evals/results.py", "live/supervisor.py", "mcp.py", "openrouter.py"]
