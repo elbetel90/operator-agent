@@ -16,7 +16,7 @@ from typing import Any, Callable
 import yaml
 from jsonschema import Draft202012Validator
 
-from . import traces
+from . import people, traces
 from .clock import VirtualClock
 from .db import Database
 from .model import Model, estimate_tokens
@@ -29,7 +29,7 @@ TIER, TURNS = "reader", 3
 NAMED_BY = ("id", "purpose", "what")
 BY_CODE = {"owner": {"id", "trust_rule", "lineage"}, "product": {"id", "owner", "lineage", "discounts", "agents"}, "rule": {"id", "number", "owner", "source"}}
 UNITS = {"day": (1, 24), "week": (7, 168), "month": (30,), "hour": (1,), "minute": (1,)}
-WORDS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())} | {"a": 1, "an": 1, "twenty": 20, "thirty": 30, "daily": 1, "weekly": 7, "noon": 12}
+WORDS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())} | {"a": 1, "an": 1, "twenty": 20, "thirty": 30, "daily": 1, "weekly": 7, "noon": 12, "midnight": 0, "once": 1, "twice": 2}
 DAYS = {d: n for n, d in enumerate(("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"))}
 
 _TEXT = {"type": "string", "minLength": 1}
@@ -51,7 +51,7 @@ Answer with one JSON object and nothing else:
 - quotes are copied from the text word for word. Every number you set has to stand in the quotes of that change.
 - Never guess, never round, and never fill in what the text leaves out. Never add evidence, a customer or a result that the text does not state.
 - offered lists every product the text wants sold. Leave it out when the text is not about what is sold.
-- A business rule is a rule entry, one for each rule. Use a check that code can enforce when the schema has one that fits, and advice otherwise. Do not repeat a rule that is there.
+- A business rule is a rule entry, one for each rule. Use a check that code can enforce when the schema has one that fits, and advice otherwise: code holds a check, and advice is only read. Hours are written as 18:00. A frequency check needs only max and per, such as 7d; leave out what the text does not say about the rest. Do not repeat a rule that is there.
 - A new product needs its price with purpose, amount, currency, unit and the words that name it, its fit signs, for whom it is and what it does not do, as far as the text says so.
 - id, number, owner, source, lineage, trust_rule, agents and approved discounts are set by code."""
 
@@ -72,6 +72,8 @@ def _said(quotes: list[str]) -> set[float]:
         out.add(value)
         out |= {value * f for u, factors in UNITS.items() if after.startswith(u) for f in factors}
     out |= {float(h) % 12 + 12 * (half == "pm") for h, half in re.findall(r"\b(\d{1,2})(?:[:.]\d\d)?\s*(am|pm)\b", text.replace(".m.", "m").replace("a.m", "am").replace("p.m", "pm"))}
+    parts = re.findall(r"\b(\d{1,2}|[a-z]+)(?:[:.]\d\d)?(?: o'?clock)? (?:in the |at )(morning|afternoon|evening|night)\b", text)  # "6 in the evening"
+    out |= {float(h) % 12 + 12 * (part != "morning") for h, part in ((WORDS.get(h, h), part) for h, part in parts) if str(h).isdigit()}
     words = re.findall(r"[a-z]+", text)
     for w, after in zip(words, [*words[1:], ""]):
         if w in WORDS and (w not in ("a", "an") or after.rstrip("s") in UNITS):
@@ -311,6 +313,11 @@ class Importer:
             if wrong := next((w for p in paths if (w := _set(entry, p, c["set"][p]))), None):
                 refused.append(f"{c['kind']} {c['id']}: {wrong}")
                 continue
+            check = entry.get("check") or {}
+            if new and check.get("kind") == "frequency" and isinstance(check.get("per"), str) and re.fullmatch(r"(\d+[dhms])+", check["per"]):
+                entry["check"] = people.whole_frequency(check, [b["check"] for (k, _), b in now.items() if k == "rule"])
+            if new and check.get("kind") == "advice":
+                assumed.append(f"rule {c['id']}: the agents read it, but no code holds it")
             if not new and c["kind"] == "rule" and (less := _looser(now[key], entry)):
                 refused.append(f"rule {c['id']}: {less}; the owner has to say so from the console")
                 continue

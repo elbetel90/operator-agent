@@ -139,6 +139,19 @@ def test_a_text_nobody_can_read_says_so(tmp_path):
         reader(tmp_path, *["?"] * TURNS)
 
 
-@pytest.mark.parametrize("quote, numbers", [("2k USD", {2000}), ("within a week", {7, 168}), ("two days", {2, 48}), ("48 hours", {48}), ("once per day", {1, 24}), ("Tuesdays", {1}), ("on weekends", {5, 6}), ("2:30 pm", {14, 30}), ("6 p.m.", {18}), ("a cafe", set())])
+@pytest.mark.parametrize("quote, numbers", [("2k USD", {2000}), ("within a week", {7, 168}), ("two days", {2, 48}), ("48 hours", {48}), ("once per day", {1, 24}), ("Tuesdays", {1}), ("on weekends", {5, 6}), ("2:30 pm", {14, 30}), ("6 p.m.", {18}), ("before 8 in the morning or after 6 in the evening", {8, 18}), ("after nine at night", {21}), ("12 in the morning", {0}), ("more than twice in a week", {2, 7}), ("once", {1}), ("a cafe", set())])
 def test_numbers_are_understood_as_people_write_them(quote, numbers):
     assert numbers <= _said([quote]) and (numbers or _said([quote]) == {0.0})
+
+
+def test_a_limit_in_everyday_words_is_held_by_code(tmp_path):
+    """Found with a real model: both rules were turned down for their numbers, came back as advice, and nobody was told."""
+    text = "Please sell the verified delivery harness. Never write before 8 in the morning or after 6 in the evening, UTC. Nobody should hear from us more than twice in a week. Be kind to small teams."
+    hours = {"kind": "rule", "id": "hours", "set": {"text": "Not before 8 or after 18, UTC.", "check": {"kind": "quiet", "from": "18:00", "to": "08:00"}}, "quotes": ["before 8 in the morning or after 6 in the evening"]}
+    limit = {"kind": "rule", "id": "limit", "set": {"text": "At most twice a week.", "check": {"kind": "frequency", "max": 2, "per": "7d"}}, "quotes": ["more than twice in a week"]}
+    kind = {"kind": "rule", "id": "kind", "set": {"text": "Be kind to small teams.", "check": {"kind": "advice"}}, "quotes": ["Be kind to small teams."]}
+    database, model = reader(tmp_path, read(hours, limit, kind), text=text)
+    assert len(model.seen) == 1 and entry(database, "rule", "hours")["check"]["from"] == "18:00"
+    assert entry(database, "rule", "limit")["check"] == {"kind": "frequency", "max": 2, "per": "7d", "counts": "started_by_us", "slow_down_per": "7d"}
+    note = traces(database, "owner_text_read")[0]
+    assert note["tell"] and note["assumed"] == ["rule kind: the agents read it, but no code holds it"]

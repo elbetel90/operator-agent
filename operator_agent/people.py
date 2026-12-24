@@ -27,6 +27,12 @@ def frequency_checks(db: sqlite3.Connection) -> list[dict[str, Any]]:
     return [r["check"] for r in store.entries(db, "rule") if r["check"]["kind"] == "frequency"]
 
 
+def whole_frequency(check: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any]:
+    """A new limit with what nobody said filled in: it counts what we start, and who asked for fewer messages waits as long as before."""
+    slow = [c["slow_down_per"] for c in others if c["kind"] == "frequency"]
+    return {"counts": "started_by_us", "slow_down_per": max([check["per"], *slow], key=parse_duration), **check}
+
+
 def slow_down_gap(db: sqlite3.Connection) -> timedelta:
     """How long we wait between messages for someone who asked for fewer."""
     return max((parse_duration(c["slow_down_per"]) for c in frequency_checks(db)), default=timedelta(0))

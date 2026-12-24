@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import calls, events, memory, people, traces
-from .clock import VirtualClock, parse_duration, parse_time
+from .clock import VirtualClock, parse_time
 from .registry import store
 
 ANSWER_IN = timedelta(days=1)  # how long a first message waits for the owner's people
@@ -94,9 +94,8 @@ def rule_entry(db: sqlite3.Connection, args: dict[str, Any], source: str) -> dic
     slug = "-".join(re.findall(r"[a-z0-9]+", args["text"].lower())[:5])
     number = max((r["number"] for r in rules), default=0) + 1
     check = args.get("check") or {"kind": "advice"}
-    if check["kind"] == "frequency":  # what nobody said stays as strict as it is
-        slow = [r["check"]["slow_down_per"] for r in rules if r["check"]["kind"] == "frequency"]
-        check = {"counts": "started_by_us", **check, "slow_down_per": max([check["per"], *slow], key=parse_duration)}
+    if check["kind"] == "frequency":
+        check = people.whole_frequency(check, [r["check"] for r in rules])
     return {"id": f"{slug}-{number}", "number": number, "text": args["text"], "owner": owner["id"], "scope": "business",
             "check": check, "source": f"said by {args['said_by']}, {source}"}
 
