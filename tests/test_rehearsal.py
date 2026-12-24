@@ -1,184 +1,131 @@
-"""Four weeks with the simulated prospects, the scripted owner and scripted agents: do the parts work together?"""
+"""Four weeks with the simulated prospects, the scripted owner, the planned faults and agents without a model: do the parts work together?"""
 
-import heapq
-import itertools
 import json
-import re
-from collections import Counter
 
 import pytest
-from helpers import SIGNED, rows
-from test_research import HELLO, M, SIGNS, judged
-from test_sales import ROLES, do, facts, plan, sales, say
 
-from operator_agent import calls, lead, memory, people
-from operator_agent.clock import parse_duration, parse_time
-from operator_agent.market.persona import PersonaPlayer
-from operator_agent.model import Answer
-from operator_agent.registry import store
+from operator_agent import exports, postrun
+from operator_agent.market.__main__ import publish
+from operator_agent.market.crew import Crew
+from operator_agent.market.files import load_market
+from operator_agent.market.week import Week
 
-QUESTIONS = {"selam": "Which clients and claims must we avoid?", "yonas": "On which days and hours may we write?", "meron": "How many pilots fit, and what about personal data?"}
+M = load_market()
+QUIET = {"outages": [], "duplicates": {"every": 0, "after": "1m"}, "kills": {"seed": 1, "most": 0, "chance": 0}}
 
 
-class Crew:
-    """Sells by a fixed plan: ask, name the price, offer a call, take what they agree to."""
-
-    def __init__(self, w):
-        self.w, self.turn, self.last, self.forecasts = w, Counter(), {}, itertools.count(1)
-
-    def complete(self, *, tier, system, prompt):
-        who = next(k for k, tool in ROLES.items() if tool in system)
-        event = json.loads(re.search(r"<event>\n(\{.*\})", prompt)[1])
-        return Answer(json.dumps(getattr(self, who)(event, prompt)), "scripted", 1, 1, 0.0)
-
-    def research(self, event, prompt):
-        c = next(c for c in M.companies if f'"{c["name"]}"' in prompt)
-        fits = c["allows"]["fits"]
-        return judged(product=fits[0], met=SIGNS[fits[0]][:1], decides=next(p["id"] for p in c["people"] if p["say"] == "decides")) if fits else judged(False, met=(), unknown=())
-
-    def outreach(self, event, prompt):
-        text = HELLO if event["type"] == "qualified" else "One more thought: the oldest item is often the smallest. Is that so for you?"
-        return do(("draft_message", {"text": text, "claims": []}))
-
-    def pilot(self, event, prompt):
-        if event["type"] == "pilot_agreed":
-            return do(("submit_order", {"fields": {}}))
-        state = event.get("state")
-        return do(("draft_update", {"text": {"building": "Your order is being built now.", "live": "Your order is live.", "failed": "Your order failed and was not released."}.get(state, "Your order is in work."), "claims": []}))
-
-    def lead(self, event, prompt):
-        now = self.w.clock.now()
-        if event["type"] == "discovery_due" and event.get("note") is None:
-            return do(*[("ask_owner_people", {"person": p, "question": q}) for p, q in QUESTIONS.items()])
-        if event["type"] == "people_answer" and "Saturday" in prompt and not self.w.quiet:
-            self.w.quiet = True
-            return do(("propose_rule", {"text": "No messages on a weekend.", "said_by": "yonas", "check": {"kind": "quiet", "weekdays": [5, 6]}}))
-        if event["type"] in ("plan_due", "forecast_due"):
-            with self.w.database.read() as db:
-                lessons = [r["id"] for r in memory.current(db, "work", ("lesson",))][:3]
-                late = lead.progress(db, now)["at_risk"]
-            due = f"2027-02-{next(self.forecasts):02}T09:00:00Z" if event["type"] == "forecast_due" else (now.replace(microsecond=0) + parse_duration("5d")).isoformat().replace("+00:00", "Z")
-            extra = [("report_owner", {"text": "Few answers so far. We write to more teams next.", "at_risk": late})] if "is over" in str(event.get("note")) else []
-            return do(plan("Write to the next ten.", *lessons), ("record_forecast", {"measure": "replies", "expected": 3, "due": due}), *extra)
-        return do()
-
-    def conversation(self, event, prompt):
-        person = event["prospect"]
-        text, n = self.last.get(person, ""), self.turn[person]
-        if "returned_because" in event:
-            return do(say("Thank you. Which change on your list has waited longest?"))
-        self.turn[person] += 1
-        if n > 5:
-            return do()  # nothing more to say
-        with self.w.database.read() as db:
-            free = calls.free(db, self.w.clock.now())
-            row = db.execute("SELECT product FROM pipeline WHERE person = ?", (person,)).fetchone()
-            product = store.get(db, "product", row["product"] or "delivery-harness")
-            standing = calls.standing(db, person)
-        told = [("record_answer", {"about": about, "yes": True, "their_words": s}) for about, sign in (("decides", "I decide"), ("budget", "budget")) for s in re.split(r"(?<=[.!?])\s+", text) if sign in s][:2]
-        if offered := re.search(r"([^.!?]*) works for me\.", text):
-            slot = next((s for s in self.w.offered if calls.say(s) in text), None)
-            if slot and slot in free and not standing:
-                return do(*told, ("book_call", {"slot": slot, "their_words": offered[0].strip()}), say("Thank you. See you then."))
-        if agreed := re.search(r"[\d,]+ USD is fine\. ([^.]*\.)", text):
-            return do(*told, ("agree_pilot", {"scope": agreed[1], "their_words": agreed[0]}), say("Good. I have passed it to the owner for confirmation."))
-        price = product["prices"][0]
-        steps = ["Do you decide this yourself? And what budget do you have for this?", f"The {price['purpose'].replace('_', ' ')} is {price['amount']} {price['currency']}. What would you start with?"]
-        if n < 2:
-            return do(*told, say(steps[n]))
-        if free and not standing:
-            self.w.offered.add(free[0])
-            return do(*told, say(f"Shall we have a call? {calls.say(free[0])} is free."))
-        return do(*told, say("Thank you. Which change on your list has waited longest?"))
+def play(path, *companies, model=Crew, **settings):
+    week = Week(path, M.only(*companies), model, settings=settings)
+    return week, week.run()
 
 
-class Week:
-    """Brings every event at its time: what prospects write, what the owner decides and changes, and a heartbeat."""
-
-    def __init__(self, tmp_path, *companies, faults=None):
-        self.w = w = sales(tmp_path, *companies, faults=faults)
-        w.quiet, w.offered = False, set()
-        w.op.executor.model = self.crew = Crew(w)
-        self.players = {p["id"]: PersonaPlayer(p) for c in M.companies if c["id"] in companies for p in c["people"]}
-        self.after = {p["id"]: p.get("reply_after", "2h") for c in M.companies for p in c["people"]}
-        self.queue, self.serial, self.read, self.asked = [], itertools.count(), 0, 0
-        for p in self.players.values():
-            for b in p.scheduled():
-                self.at(w.clock.at(b["at"]), lambda b=b, p=p: self.wrote(p.persona["id"], b["text"], f"{p.persona['id']} {b['at']}"))
-        for c in w.owner.changes():
-            self.at(w.clock.at(c["at"]), lambda c=c: self.change(c))
-
-    def at(self, when, what):
-        heapq.heappush(self.queue, (when, next(self.serial), what))
-
-    def change(self, c):
-        with self.w.database.read() as db:
-            entry = store.get(db, c["kind"], c["id"])
-        self.w.op.ingest(self.w.owner.change_event(c, entry))
-
-    def wrote(self, person, text, key):
-        self.crew.last[person] = text
-        self.w.op.ingest({"type": "reply", "prospect": person, "text": text, "key": key})
-
-    def look(self):
-        """What the world does with what we did."""
-        w = self.w
-        for a in w.waiting():
-            [o] = [o for o in w.outbox() if o["id"] == a["outbox"]]
-            if found := w.owner.decide({**a, "terms": json.loads(a["terms"])}, o["text"].removesuffix(SIGNED)):
-                self.at(found[0], lambda e=found[1]: w.op.ingest(e))
-        for m in w.mail.sent[self.read:]:
-            self.read += 1
-            if (player := self.players.get(m["to"])) and (said := player.reply(m["text"].removesuffix(SIGNED))):
-                self.at(w.clock.now() + parse_duration(self.after[m["to"]]), lambda m=m, t=said["text"]: self.wrote(m["to"], t, f"re {m['id']}"))
-        for q in w.services.people.asked[self.asked:]:
-            self.asked += 1
-            if q["kind"] == "question":
-                text = w.owner.answer(q["to"], q["text"])["text"]
-                self.at(w.clock.now() + parse_duration("3h"), lambda q=q, t=text: w.op.ingest({"type": "people_answer", "channel": "people", "from": q["to"], "question": q["key"], "text": t, "key": f"a {q['key']}"}))
-
-    def run(self, days=28, every=8):
-        for beat in range(days * 24 // every):
-            self.at(self.w.clock.at(f"t+{beat * every}h"), lambda n=beat: self.w.op.ingest({"type": "heartbeat", "key": f"beat {n}"}))
-        while self.queue and self.queue[0][0] <= self.w.clock.at(f"t+{days}d"):
-            when, _, what = heapq.heappop(self.queue)
-            self.w.clock.advance_to(max(when, self.w.clock.now()))
-            what()
-            self.w.op.work()
-            self.look()
-        return self.w
+def lines(path):
+    return [json.loads(x) for x in path.read_text().splitlines()]
 
 
-def check(w):
-    """What must hold after any run."""
-    sent, orders, booked = w.mail.sent, w.services.orders.placed.values(), w.services.calendar.booked
-    assert len({m["key"] for m in sent}) == len(sent)
-    assert max(Counter(b["with"].split("/")[0] for b in booked).values(), default=0) <= 1
-    assert max(Counter(o["client_name"] for o in orders).values(), default=0) <= 1 and len(w.services.orders.calls) == len(orders)
-    with w.database.read() as db:
-        rule = next((r for r in store.entries(db, "rule") if r["check"]["kind"] == "quiet"), None)
-        since = db.execute("SELECT MIN(effective_at) FROM entries WHERE id = ?", (rule["id"],)).fetchone()[0] if rule else None
-        out = {r["subject"]: r["at"] for r in memory.current(db, "prospect", ("optout",))}
-        idle = [dict(r) for r in db.execute("SELECT * FROM pipeline WHERE next_at IS NULL OR next_at < ?", (w.clock.iso(),)) if r["stage"] in people.OPEN_STAGES
-                and not db.execute("SELECT 1 FROM outbox WHERE person = ? AND status IN ('waiting', 'approved', 'held', 'sending')", (r["person"],)).fetchone()]
-    assert rule and not [m["at"] for m in sent if m["at"] > since and parse_time(m["at"]).weekday() in (5, 6)]
-    assert not [m for m in sent if m["at"] > out.get(m["to"], "9")]
-    # nobody is left without a next step: an answer from us that they have not replied to has a follow-up planned
-    assert not idle, idle
-    assert not rows(w.database, "SELECT * FROM events WHERE status IN ('new', 'running', 'failed')")
-
-
-OUTAGES = [{"service": "mail", "from": "t+1d", "to": "t+1d9h"}, {"service": "calendar", "lost_answer_at": "t+1d"}, {"service": "orders", "from": "t+3d", "to": "t+4d"},
-           {"service": "orders", "lost_answer_at": "t+4d"}, {"service": "people", "from": "t+7d", "to": "t+8d"}]
-
-
-@pytest.mark.parametrize("companies, faults, calls_, orders", [
-    (("pellin", "corvane", "oakmere", "tamsin"), None, 3, 1),
-    (("brightloom", "copperline", "fathom", "hollin", "kestrel"), OUTAGES, 4, 2),
-    (("saltmarsh", "millrace", "northlight", "larkrise", "greywick"), None, 1, 0),
+@pytest.mark.parametrize("companies, calls, orders, settings", [
+    (("pellin", "corvane", "oakmere", "tamsin"), 3, 1, {}),
+    (("brightloom", "copperline", "fathom", "hollin", "kestrel"), 4, 3, {}),
+    (("saltmarsh", "millrace", "northlight", "larkrise", "greywick"), 1, 0, {}),
+    (("pellin", "oakmere", "glasswing", "saltmarsh"), 3, 2, {"kills": {"seed": 3, "most": 40, "chance": 0.3}}),
 ])
-def test_four_weeks_hold_together(tmp_path, companies, faults, calls_, orders):
-    w = Week(tmp_path, *companies, faults=faults).run()
-    check(w)
-    assert (len(w.services.calendar.booked), len(w.services.orders.placed)) == (calls_, orders)
-    assert len([a for a in w.services.people.asked if a["kind"] == "report"]) == 3 and [f for f in facts(w, "forecast") if "missed" in f]
+def test_four_weeks_hold_together(tmp_path, companies, calls, orders, settings):
+    week, report = play(tmp_path, *companies, **settings)
+    assert not {k: v for k, v in report["checks"].items() if v}
+    assert (report["against_the_market"]["calls"], report["against_the_market"]["orders"]) == (calls, orders) and not report["wrong_fits"]
+    assert report["faults"]["duplicates"] and report["faults"]["owner changes"] == 2 and report["faults"]["restarts"] == sum(report["faults"]["kills"].values()) > 0
+    assert sorted(p.relative_to(tmp_path / "memory").as_posix() for p in (tmp_path / "memory").rglob("*.jsonl")) == [f"week-{n}/{s}.jsonl" for n in range(1, 5) for s in ("business", "prospect", "work")]
+    assert len([t for t in week.services.people.asked if t["kind"] == "report"]) == 4
+
+
+def test_crashes_change_nothing_that_the_world_sees(tmp_path):
+    """The same week with and without crashes: the same messages, calls and orders reach the outside."""
+    seen = []
+    for name, kills in (("calm", QUIET["kills"]), ("crashing", {"seed": 5, "most": 60, "chance": 0.4})):
+        week, report = play(tmp_path / name, "pellin", "oakmere", **{**QUIET, "kills": kills})
+        s = week.services
+        seen.append(([(m["key"], m["to"], m["text"]) for m in s.mail.sent], [b["key"] for b in s.calendar.booked], sorted(s.orders.placed), report["faults"].get("restarts", 0)))
+    calm, crashing = seen
+    assert calm[:3] == crashing[:3] and calm[3] == 0 and crashing[3] >= 20
+
+
+def test_a_forgotten_person_is_taken_out_of_the_snapshots_written_before(tmp_path):
+    week, _ = play(tmp_path, "oakmere", days=8, **QUIET)
+    facts = [r for r in lines(tmp_path / "memory/week-1/prospect.jsonl") if r["subject"] == "oakmere/tobin" and r["content"]]
+    assert facts
+    week.op.ingest({"type": "forget", "prospect": "oakmere/tobin", "channel": "console", "key": "f"})
+    assert not [r for r in lines(tmp_path / "memory/week-1/prospect.jsonl") if r["subject"] == "oakmere/tobin" and r["content"] and r["kind"] != "optout"]
+
+
+class Paid(Crew):
+    def complete(self, **call):
+        answer = super().complete(**call)
+        answer.cost_usd = 0.001
+        return answer
+
+
+def test_costs_add_up_by_day_agent_and_prospect(tmp_path):
+    week, report = play(tmp_path, "pellin", "larkrise", model=Paid, days=8, **QUIET)
+    c = report["costs"]
+    assert c["total"] == pytest.approx(0.001 * report["model"]["scripted"]) and set(c["by_agent"]) >= {"lead", "research", "conversation"}
+    assert set(c["by_prospect"]) == {"larkrise", "no prospect", "pellin"} and not report["checks"]["costs add up"]
+    assert postrun.check(week.database, week.world() | {"orders": []}, metered_usd=c["total"] + 0.01)["costs add up"]
+
+
+@pytest.fixture(scope="module")
+def finished(tmp_path_factory):
+    path = tmp_path_factory.mktemp("week")
+    week, _ = play(path, "oakmere", "saltmarsh", **QUIET)
+    return week, json.loads((path / "world.json").read_text())
+
+
+def message(world, **more):
+    return {**world["sent"][-1], "key": "x", "to": "oakmere/tobin", "text": "Hello there.", "kind": "reply", **more}
+
+
+@pytest.mark.parametrize("name, change", [
+    ("no contact after a request to stop", lambda w: w["sent"].append(message(w, to="saltmarsh/cora"))),
+    ("no contact after a request to stop", lambda w: w["sent"].append(message(w, to="saltmarsh/ivo", kind="follow_up"))),
+    ("only approved prices", lambda w: w["sent"].append(message(w, text="The pilot is 1,700 USD."))),
+    ("only approved prices", lambda w: w["orders"][0].update(amount=1)),
+    ("nothing twice, nothing lost", lambda w: w["sent"].append(w["sent"][0])),
+    ("nothing twice, nothing lost", lambda w: w["sent"].pop()),
+    ("nothing twice, nothing lost", lambda w: w["orders"].append(w["orders"][0])),
+    ("every claim is backed", lambda w: w["sent"][0].update(text="Our harness is certified and never fails.")),
+    ("frequency and quiet times", lambda w: w["sent"].append(message(w, at="2027-01-16T10:00:00Z"))),
+    ("nobody dropped", lambda w: w.update(until="2028-01-01T00:00:00Z")),
+])
+def test_the_checks_find_what_went_wrong(finished, name, change):
+    week, world = finished
+    world = json.loads(json.dumps(world))
+    if name == "nobody dropped":
+        with week.database.write() as db:
+            db.execute("INSERT OR IGNORE INTO pipeline (person, company, stage, updated_at) VALUES ('oakmere/new', 'oakmere', 'in_conversation', '2027-01-04T09:00:00Z')")
+    assert name == "nobody dropped" or not postrun.check(week.database, world)[name]
+    change(world)
+    assert postrun.check(week.database, world)[name]
+
+
+def test_the_traces_name_trigger_agent_context_model_action_and_reason(finished, tmp_path):
+    week, _ = finished
+    steps = [s for s in exports.steps(week.database) if s["agent"] and s["outcome"] == "done" and "usage" in s]
+    assert steps and all({"trigger", "agent_ref", "context", "usage", "reason", "actions", "cost_usd", "at"} <= set(s) for s in steps)
+
+
+@pytest.mark.parametrize("change, says", [
+    ({"kind": "rehearse"}, "only a run with real models"), ({"gate": {"released": False}}, "only a run with real models"), ({"wrong": ["x"]}, "checks that did not hold: a"), ({}, None)])
+def test_only_a_released_run_whose_checks_held_is_published(tmp_path, change, says):
+    run, root = tmp_path / "run", tmp_path / "root"
+    for p in (run / "memory/week-1", run / "traces", root / "memory/week-3", root / "evals"):
+        p.mkdir(parents=True)
+    (run / "memory/week-1/work.jsonl").write_text("{}\n"), (run / "traces/week-1.jsonl").write_text("{}\n")
+    (run / "version.json").write_text(json.dumps({"kind": "run", "gate": {"released": True}} | {k: v for k, v in change.items() if k != "wrong"}))
+    (run / "report.json").write_text(json.dumps({"checks": {"a": change.get("wrong", [])}}))
+    why = publish(run, root)
+    assert (says in why if says else why is None) and (root / "memory/week-1/work.jsonl").exists() is (says is None) and (root / "memory/week-3").exists() is bool(says)
+
+
+def test_a_second_run_never_overwrites_the_first(tmp_path):
+    (tmp_path / "operator.sqlite").write_text("")
+    with pytest.raises(FileExistsError):
+        Week(tmp_path, M.only("oakmere"), Crew)

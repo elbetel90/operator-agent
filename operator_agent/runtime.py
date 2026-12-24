@@ -95,6 +95,8 @@ class Operator:
             self._reply(db, event, seq)
         elif kind == "people_answer":
             self._people_answer(db, event, seq)
+        elif kind == "order_update":
+            self._by_code(db, seq, "order_update", pilots.owner_says(db, self.clock, event))
         elif kind == "unblock":
             company = event.get("company")
             if event.get("channel") != "console" or not company or people.company_state(db, company) is None:

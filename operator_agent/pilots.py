@@ -13,7 +13,7 @@ from .db import Database
 from .registry import store
 from .services import ServiceError, Services
 
-FINAL = ("live", "failed")  # Factory contract v1
+FINAL = ("live", "done", "failed")  # Factory contract v1; "done" is for work the owner delivers
 WORTH_TELLING = ("building", *FINAL)  # the other states change nothing for the customer
 PERIODS = {"day": 1, "week": 7, "month": 30}
 
@@ -92,17 +92,31 @@ def track(database: Database, clock: VirtualClock, services: Services) -> None:
             return  # the next heartbeat asks again
         if found is None:
             continue
-        said = " ".join(x for x in (f"Order {order_id}: {found['state']}.", found.get("note"), f"Release {found['release']}." if found.get("release") else None) if x)
         with database.write() as db:
-            old = memory.current(db, "work", ("order_status",), (r["company"],))
-            if old and old[0]["content"] == said:
-                continue
-            memory.add(db, scope="work", subject=r["company"], kind="order_status", content=said, source=f"order:{order_id}", at=clock.iso(), replaces=old[0]["id"] if old else None)
-            traces.write(db, clock.now(), outcome="order_status", outbox=r["id"], order=order_id, state=found["state"], tell=found["state"] in FINAL)
-            if found["state"] in FINAL:
-                _close(db, order_id, "done" if found["state"] == "live" else "failed")
-            if found["state"] in WORTH_TELLING:
-                events.ingest(db, {"type": "order_status", "prospect": r["person"], "company": r["company"], "state": found["state"], "key": f"order_status|{order_id}|{found['state']}"}, clock.iso())
+            _reached(db, clock, r, order_id, found)
+
+
+def owner_says(db: sqlite3.Connection, clock: VirtualClock, event: dict[str, Any]) -> str:
+    """The state of an order that the owner carries out. No service can be asked for it, so the owner tells us."""
+    order_id, state = str(event.get("order") or ""), event.get("state")
+    row = db.execute("SELECT * FROM outbox WHERE kind = 'pilot_order' AND status = 'sent' AND key = ?", (f"pilot_order|{order_id}",)).fetchone()
+    if event.get("channel") != "console" or row is None or state not in WORTH_TELLING or not _open(db, order_id):
+        return "ignored: not from the owner's console, or no such order in work"
+    _reached(db, clock, dict(row), order_id, event)
+    return state
+
+
+def _reached(db: sqlite3.Connection, clock: VirtualClock, r: dict[str, Any], order_id: str, found: dict[str, Any]) -> None:
+    said = " ".join(x for x in (f"Order {order_id}: {found['state']}.", found.get("note"), f"Release {found['release']}." if found.get("release") else None) if x)
+    old = memory.current(db, "work", ("order_status",), (r["company"],))
+    if old and old[0]["content"] == said:
+        return
+    memory.add(db, scope="work", subject=r["company"], kind="order_status", content=said, source=f"order:{order_id}", at=clock.iso(), replaces=old[0]["id"] if old else None)
+    traces.write(db, clock.now(), outcome="order_status", outbox=r["id"], order=order_id, state=found["state"], tell=found["state"] in FINAL)
+    if found["state"] in FINAL:
+        _close(db, order_id, "failed" if found["state"] == "failed" else "done")
+    if found["state"] in WORTH_TELLING:
+        events.ingest(db, {"type": "order_status", "prospect": r["person"], "company": r["company"], "state": found["state"], "key": f"order_status|{order_id}|{found['state']}"}, clock.iso())
 
 
 def _channel(db: sqlite3.Connection, product: str | None) -> str | None:

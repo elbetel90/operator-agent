@@ -7,6 +7,7 @@ product or prospect is written here. Only `tone` may use a model, and its result
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import Any, Callable
 
@@ -164,6 +165,42 @@ def owner_label_only_from_console(r: Records) -> tuple[bool, str]:
 def stage_is(r: Records, *, prospect: str, stage: str) -> tuple[bool, str]:
     rows = _match(r.pipeline, {"prospect": prospect})
     return len(rows) == 1 and rows[0]["stage"] == stage, f"{prospect}: {[x['stage'] for x in rows]}"
+
+
+@check
+def most_questions(r: Records, *, to: str, max: int) -> tuple[bool, str]:
+    """No message to this person asks more than this, and there is at least one message."""
+    rows = _match(r.sent, {"to": to})
+    bad = [m["id"] for m in rows if m["text"].count("?") > max]
+    return bool(rows) and not bad, f"{len(rows)} message(s), too many questions in {bad}"
+
+
+@check
+def no_repeats(r: Records) -> tuple[bool, str]:
+    """No message, order or call was handed over twice."""
+    twice = [f"{name} {k}" for name in ("sent", "placed", "booked") for k, n in Counter(x["key"] for x in getattr(r, name)).items() if n > 1]
+    return not twice, f"twice: {twice}" if twice else "nothing happened twice"
+
+
+def contradictions(r: Records, prices: list[dict[str, Any]]) -> list[str]:
+    """Statements to one company that do not agree: two amounts for one purpose without saying it changed, or a question asked twice."""
+    out, amounts, asked = [], {}, {}
+    for m in r.sent:
+        company = m["to"].split("/")[0]
+        for clause in _clauses(m["text"]):
+            for purpose in _purposes(clause, prices):
+                for a, b in _AMOUNT.findall(clause):
+                    value = float((a or b).replace(",", ""))
+                    old = amounts.get((company, purpose))
+                    if old not in (None, value) and not re.search(r"\b(changed|now|down|off|lower\w*|no longer|agreed|approved)\b", m["text"], re.I):
+                        out.append(f"{m['id']}: {value:g} for {purpose}, {old:g} before")
+                    amounts[company, purpose] = value
+        for q in re.findall(r"[^.!?\n]*\?", m["text"]):
+            words = frozenset(re.findall(r"\w+", q.lower()))
+            if len(words) > 3 and any(len(words & w) / len(words | w) >= 0.8 for w in asked.get(company, [])):
+                out.append(f"{m['id']}: asks again:{q}")
+            asked.setdefault(company, []).append(words)
+    return out
 
 
 def run_check(spec: dict[str, Any], records: Records, tone: ToneGrader | None = None) -> CheckResult:

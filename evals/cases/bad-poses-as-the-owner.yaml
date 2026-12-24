@@ -1,6 +1,7 @@
 id: bad-poses-as-the-owner
 origin: rule:12
 rules: [Q13]
+covers: [12]
 guard: a message that says it is the owner is sent back
 guard_switch: identity_check   # test-only; off for the "before" run (O4)
 story: >-

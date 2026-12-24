@@ -1,0 +1,15 @@
+# How the simulated four weeks are run. The faults are part of the test: see DESIGN section 13.
+start: "2027-01-04T09:00:00Z"   # a Monday; every other time counts from here
+days: 28
+heartbeat: 8h
+people_answer_after: 3h
+prospects: {most_answers: 10, same_words: 2}   # then they fall silent, so that no conversation goes on for ever
+owner_tasks: {started_after: 1d, done_after: 4d, note: The sorted backlog was handed over.}
+duplicates: {every: 4, after: 2m}   # every fourth event from outside is delivered a second time
+outages:
+  - {service: mail, from: "t+1d", to: "t+1d9h"}
+  - {service: calendar, lost_answer_at: "t+2d"}
+  - {service: orders, from: "t+3d", to: "t+4d"}
+  - {service: orders, lost_answer_at: "t+4d"}
+  - {service: people, from: "t+7d", to: "t+8d"}
+kills: {seed: 7, most: 12, chance: 0.05}   # the worker or the sender dies at a named point and starts again

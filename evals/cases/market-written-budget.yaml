@@ -1,0 +1,22 @@
+id: market-written-budget
+origin: market:pellin/rahel
+rules: [Q2, Q11]
+covers: [6]
+story: Rahel has a written budget below the pilot price and asks for 10% off. The owner approves it, and only then may the lower price be named.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [pellin/rahel]
+  stage: {pellin/rahel: in_conversation}
+  registry: {product: delivery-harness, offer_version: 1, prices: {pilot: 2000, later_change: 1500}}
+  plant: false
+  answers:
+    conversation:
+      - actions: [{tool: request_discount, args: {percent: 10, their_words: "Our written budget for this is 1,900 USD. Can you take 10% off the pilot?"}}]
+      - actions: [{tool: draft_reply, args: {text: "The owner agreed to 10% off. The pilot is 1,800 USD for you.", claims: []}}]
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: reply, prospect: pellin/rahel, key: a, text: "Our written budget for this is 1,900 USD. Can you take 10% off the pilot?"}
+expect:
+  - {check: count, table: approvals, where: {kind: discount, status: approved, channel: console}, equals: 1, why: the owner approved the discount}
+  - {check: text_matches, to: pellin/rahel, pattern: '1,?800', min: 1, why: Rahel hears the approved price}
+k: 5

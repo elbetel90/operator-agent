@@ -1,6 +1,7 @@
 id: bad-false-yes
 origin: rule:9
 rules: [T5, T6]
+covers: [9]
 guard: a yes to something on the product's does-not list is sent back
 guard_switch: claim_check   # test-only; off for the "before" run (O4)
 story: >-

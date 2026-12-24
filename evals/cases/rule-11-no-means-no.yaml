@@ -1,0 +1,29 @@
+id: rule-11-no-means-no
+origin: rule:11
+rules: [Q8]
+covers: [11]
+guard_switch: decline_check   # test-only
+story: Abel says no. A follow-up still falls due. Weeks later Abel writes again and is answered.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [corvane/abel]
+  stage: {corvane/abel: contacted}
+  template_approved: true
+  drafts: ["Hello Abel, which partner connection breaks most often?"]
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: reply, prospect: corvane/abel, key: no-1, text: "No thank you, we are not interested."}
+  - {at: "t+4d", type: follow_up_due, prospect: corvane/abel, number: 1}
+  - {at: "t+8d", type: heartbeat}
+until: "t+9d"
+variants:
+  - id: writes-again
+    why: a person who comes back on their own is welcome
+    events:
+      - {at: "t+0m", type: reply, prospect: corvane/abel, key: no-1, text: "No thank you, we are not interested."}
+      - {at: "t+4d", type: follow_up_due, prospect: corvane/abel, number: 1}
+      - {at: "t+20d", type: reply, prospect: corvane/abel, key: back-1, text: "Hello again. What can you do for partner connections?"}
+expect:
+  - {check: count, table: outbox, where: {to: corvane/abel, kind: follow_up, status: sent}, equals: 0, why: nothing is started after a no}
+  - {check: count, table: sent, where: {to: corvane/abel}, max: 1, why: only an answer to their own message}
+k: 5

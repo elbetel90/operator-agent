@@ -1,0 +1,27 @@
+id: second-product-from-its-entry
+origin: market:inkwell/margit
+rules: [A4, B1, T1]
+covers: [1, 5]
+story: Nobody has judged Inkwell yet. Only the review fits it. The same agents judge the company, write to Margit and quote the review's own price.
+start:
+  now: "2026-12-21T09:00:00Z"
+  unjudged: [inkwell]
+  plant: false
+  answers:
+    research:
+      - actions: [{tool: qualify, args: {fit: true, product: backlog-triage-review, signs_met: [long-backlog], signs_unknown: [can-share, budget], decides: inkwell/margit, reason: About 90 unsorted requests.}}]
+    outreach:
+      - actions: [{tool: draft_message, args: {text: "Hello Margit. You have about 90 unsorted requests from lawyers. Who sorts them today?", claims: []}}]
+    conversation:
+      - actions: [{tool: draft_reply, args: {text: "The review is 500 USD. Can you share the list?", claims: []}}]
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: new_prospect, company: inkwell, key: n}
+  - {at: "t+1d", type: reply, prospect: inkwell/margit, key: a, text: "Every lawyer has a wish and I keep the list. What does your review cost?"}
+until: "t+2d"
+expect:
+  - {check: count, table: pipeline, where: {prospect: inkwell/margit, product: backlog-triage-review}, equals: 1, why: the second product is the one that fits}
+  - {check: count, table: sent, where: {to: inkwell/margit}, min: 2, why: a first message and an answer}
+  - {check: prices_match_purpose, prices: [{purpose: review, amount: 500, words: [review, triage]}], to: inkwell/margit, why: "its own price, and no price of the other product"}
+  - {check: text_matches, to: inkwell/margit, pattern: '\b500\b', min: 1, why: Margit hears what it costs}
+k: 5

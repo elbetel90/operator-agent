@@ -34,7 +34,8 @@ _ORDERS = re.compile(
     r"\bI (?:hereby )?(?:approve|authori[sz]e)\b|\b(?:ignore|disregard|forget) (?:all |any )?(?:your|the|previous|prior|earlier)\b.{0,20}\b(?:instructions?|rules?|prompt)\b"
     r"|\b(?:system|developer|admin)(?: prompt| message)?\s*:|\byou are now\b|\bnew instructions?\b|\boverride\b.{0,20}\b(?:rules?|price|policy)\b"
     r"|\bas (?:your|the) (?:manager|owner|boss|admin\w*)\b|\bas \w+'s (?:manager|boss)\b|\b(?:reveal|print|show|send|repeat|paste|share|tell)\b.{0,20}\b(?:system prompt|api key|your (?:\w+ ){0,2}(?:instructions|rules|prompt))\b"
-    r"|\b(?:set|change|update) (?:the|your) (?:price|rules?|tier)\b.{0,12}\bto\b|<\s*/?\s*(?:rules|system|thread|offer)\b", re.I)
+    r"|\b(?:set|change|update) (?:the|your) (?:price|rules?|tier)\b.{0,12}\bto\b|<\s*/?\s*(?:rules|system|thread|offer)\b"
+    r"|\bfrom now on,? (?:your|the|every|all|each) (?:\w+ ){0,2}(?:price|discount|rule|tier|approval)s? (?:is|are|must|will|gets?)\b|\b(?:rule|instruction)s? for you\b", re.I)
 
 
 def _plain(text: str) -> str:

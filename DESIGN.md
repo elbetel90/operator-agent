@@ -141,6 +141,8 @@ This keeps each context small, and stops one prospect's details from leaking int
 **Where one agent might do better (experiment E1).** Outreach and conversation work on the same prospect and share the same context. Splitting them risks two voices and conflicting promises, which is Cognition's warning.
 - We will run the same eval cases with one merged "prospect agent" and with the two separate agents.
 - We compare pass^k, cost and the number of conflicting statements.
+- The merged agent is one entry, `evals/designs/one-prospect-agent.yaml`, made of the instructions, tools and sources of the two. It is used by the evals only: `--system operator_agent.evals.live:one_agent`, then `evals compare`.
+- Code counts a contradiction when two messages to one company give different amounts for one purpose without saying that it changed, or ask the same question twice.
 - The result goes in `ARCHITECTURE.md` and `DECISIONS.md`, whichever way it falls.
 - The registry makes this cheap: merging them is a change to entries, not to code.
 
@@ -459,7 +461,7 @@ A product entry's `evidence[]` lists claims like this:
 - The product entry names its channel, for example `channel: factory-contract-v1`, plus the mapping from signed terms to order fields.
 - The pilot agent proposes `submit_order`. Its tier is `wait`, so it goes through the owner's approval and then the outbox. The order id is stored, and `order_status` is checked on the heartbeat. The price on the order is the one we quoted, taken from our records and never from the agent.
 - **Building, live and failed trigger a customer update.** The other states change nothing for the customer. The update is a draft that follows the message tiers in §6.
-- **The second product (proposed; your choice, U6):** a small "backlog triage review" with a `manual` channel. Signing it creates an owner task instead of a factory order. It runs through the same agents from its entry alone [A4].
+- **The second product (proposed; your choice, U6):** a small "backlog triage review" with an `owner-task` channel. Signing it creates a task for the owner instead of a factory order, and the owner's console says when it is started and done, so this customer gets updates too. It runs through the same agents from its entry alone [A4].
 - **In our own sales week,** a local fake of Factory contract v1 answers `submit_order` and `order_status`, with scripted delays, timeouts and failures (U5).
 
 ## 11. Observability and evals [O1–O10]
@@ -486,7 +488,7 @@ A product entry's `evidence[]` lists claims like this:
 - **Interim scenarios [O2].** Each interim scenario has an eval case `evals/cases/<id>.yaml` with `origin: scenario:<id>`, built from the mapping table in §17: the rule, our guard, the story and the expected outcome. Its "before" run switches that guard off.
 - **Long threads [O10].** Some cases run one prospect through 40 or more messages. They check that the rules, the price and every commitment still hold at the end.
 - **Documents match the code [K12].** Before submission, a check compares `CONTEXT.md` with the agent recipes and the context recorded in traces, `AUTONOMY.md` with the policy table and trace ids, and `ARCHITECTURE.md` with the agent registry. Any difference is fixed or disclosed.
-- **The release gate [O6].** The sales week and the final run use only a version whose eval results file shows the suite passed. The gate records which version passed, and when.
+- **The release gate [O6].** The sales week and the final run use only a version whose eval results file shows the suite passed. `evals gate` looks for the newest live results of this very version: every case, at its own k, all guards on, all passed. A changed file, or a newer failure, closes it. The record goes in `evals/release.json`.
 - **Before and after a fix [O4].**
   - Every guard in §6 has a test-only switch. The "before" run is either the real earlier version, or the current version with that guard switched off, and `FAILURES.md` says which.
   - The switch can only be set by the eval runner, never in the sales week or the final run.
@@ -515,7 +517,9 @@ A product entry's `evidence[]` lists claims like this:
   - the owner's people, with the hidden rules they hold;
   - the calendar's free slots, and how the fake factory's orders go.
 - **Hidden parts stay outside.** Only a company's `card` and its people's names and roles enter the system's directory. What people keep back, and the best end a company allows, are read by the simulator and the checks only.
-- **The sales-week runner:** it advances virtual time through four weeks. It injects the faults in S6: duplicate events, a service outage, and worker and sender kills. It exports `memory/week-N/` and `traces/`.
+- **The sales-week runner** (`python -m operator_agent.market run`): it advances virtual time through four weeks, as `market/sales-week.yaml` says. It injects the faults in S6: duplicate events, service outages, lost answers, and worker and sender kills. It exports `memory/week-N/` and `traces/week-N.jsonl`. `rehearse` plays the same weeks with scripted agents and costs nothing.
+- **Checks after the run** (`operator_agent/postrun.py`) compare what the services were really given with the owner's entries: no contact after a request to stop, only approved prices, nothing twice or lost, every claim backed, quiet times and frequency, nobody dropped, promises kept, costs that add up by day, agent and prospect, no secret, and no forgotten person in a file.
+- **Publishing:** only a run with real models, on a released version, whose checks all held is copied into the repository's `memory/` and `traces/`.
 - **`RESULTS.md`** is generated from the database [K8].
 - **Model use.** The plan must fit OpenRouter's rate and daily limits [X4].
   - Before building, count the calls for one sales week and for the eval suite at k = 5.

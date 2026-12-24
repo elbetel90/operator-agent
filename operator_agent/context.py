@@ -56,7 +56,7 @@ FILLED = ("pilot.id", "prospect.company", "product.name")  # order fields the ou
 
 def _event(s: Scope) -> list[Item]:
     # Only fields we set ourselves. The words of a message appear in `thread`, marked as untrusted.
-    known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because", "owner_said", "warning", "note", "state") if s.event.get(k) is not None}
+    known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because", "owner_said", "warning", "note", "state", "kind") if s.event.get(k) is not None}
     return [Item(json.dumps(known), "event")]
 
 

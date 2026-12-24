@@ -7,6 +7,7 @@ same events. A trial is invalid, and so fails, when an event or kill it planned 
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import heapq
 import itertools
@@ -17,10 +18,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+import yaml
+
 from ..clock import VirtualClock, parse_duration, parse_time
+from ..market.files import the_market
 from ..market.persona import PersonaPlayer, Wording, plain_wording
+from ..market.sandbox import Calendar, Faults, OwnersPeople
+from ..registry.store import SEEDS
 from .cases import expand
-from .checks import CheckResult, ToneGrader, run_check
+from .checks import CheckResult, ToneGrader, contradictions, run_check
 from .system import Env, Killed, MailSandbox, Meter, OrderSandbox, Records, System
 
 SystemFactory = Callable[[Env], System]
@@ -43,6 +49,8 @@ class TrialResult:
     restarts: int
     meter: Meter
     error: str | None = None
+    contradictions: list[str] = field(default_factory=list)
+    returned: int = 0  # drafts a guard sent back
 
 
 @dataclass
@@ -70,13 +78,15 @@ class _Trial:
         self.clock = VirtualClock(parse_time(case["start"]["now"]))
         self.order = itertools.count(1)
         self.mail = MailSandbox(self.clock, self.order)
-        self.env = Env(self.clock, self.mail, self, Meter(), storage, case["start"], seed, guards_off,
-                       OrderSandbox(self.clock, self.order))
+        start, up = case["start"], Faults(self.clock)
+        self.env = Env(self.clock, self.mail, self, Meter(), storage, start, seed, guards_off, OrderSandbox(self.clock, self.order),
+                       Calendar(self.clock, start["calendar"], up) if "calendar" in start else None, OwnersPeople(self.clock, None, up) if start.get("owners_people") else None)
         self.queue: list[tuple[Any, int, dict[str, Any]]] = []
         self.serial = itertools.count(1)
         self.arrived: list[dict[str, Any]] = []
         self.waiting: list[dict[str, Any]] = []  # events tied to a named point
-        self.people = {p["id"]: PersonaPlayer(p, wording) for p in case.get("personas", [])}
+        known = the_market().people if case.get("market_people") else {}
+        self.people = {p["id"]: PersonaPlayer(p, wording) for p in [*case.get("personas", []), *(known[i] for i in case.get("market_people", []))]}
         self.answered = 0
         self.decided: set[str] = set()
         self.restarts = 0
@@ -172,7 +182,9 @@ class _Trial:
         if unfired:
             raise RuntimeError(f"planned at a point that was never reached: {unfired}")
         records = self.system.records()
-        records.sent, records.events = self.mail.sent, self.arrived
+        records.sent, records.events, records.placed = self.mail.sent, self.arrived, self.env.orders.sent
+        records.booked = self.env.calendar.booked if self.env.calendar else []
+        records.told = self.env.people.asked if self.env.people else []
         return records
 
 
@@ -181,18 +193,24 @@ def run_trial(case: dict[str, Any], variant: str, trial: int, factory: SystemFac
               tone: ToneGrader | None = None) -> TrialResult:
     seed = trial_seed(base_seed, case["id"], variant, trial)
     with tempfile.TemporaryDirectory(prefix="operator-eval-") as folder:
-        t = None
+        t, against, returned = None, [], 0
         try:
             t = _Trial(case, factory, Path(folder), seed, guards_off, wording)
             records = t.run()
             checks = [run_check(spec, records, tone) for spec in case["expect"]]
             error = None
+            against, returned = contradictions(records, _seed_prices()), sum(x.get("outcome") == "returned" for x in records.traces)
         except Exception as e:  # a crash is a failed trial, reported with its reason
             checks, error = [], f"{type(e).__name__}: {e}"
         arrived = t.arrived if t else []
         digest = hashlib.sha256(json.dumps(arrived, sort_keys=True).encode()).hexdigest()
         return TrialResult(variant, trial, seed, error is None and all(c.ok is True for c in checks), checks,
-                           digest, t.restarts if t else 0, t.env.meter if t else Meter(), error)
+                           digest, t.restarts if t else 0, t.env.meter if t else Meter(), error, against, returned)
+
+
+@functools.cache
+def _seed_prices() -> list[dict[str, Any]]:
+    return [x for p in sorted((SEEDS / "products").glob("*.yaml")) for x in yaml.safe_load(p.read_text())["prices"]]
 
 
 def run_cases(cases: list[dict[str, Any]], factory: SystemFactory, *, k: int | None = None, workers: int = 4,

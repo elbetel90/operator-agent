@@ -84,11 +84,13 @@ class Env:
     seed: int
     guards_off: frozenset[str]
     orders: OrderSandbox | None = None
+    calendar: Any = None
+    people: Any = None
 
 
 @dataclass
 class Records:
-    """What the checks read. Everything but `sent` and `events` comes from the system."""
+    """What the checks read. The last five are kept by the runner; the rest comes from the system."""
 
     outbox: list[dict[str, Any]] = field(default_factory=list)
     approvals: list[dict[str, Any]] = field(default_factory=list)
@@ -97,6 +99,9 @@ class Records:
     traces: list[dict[str, Any]] = field(default_factory=list)
     sent: list[dict[str, Any]] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
+    booked: list[dict[str, Any]] = field(default_factory=list)
+    placed: list[dict[str, Any]] = field(default_factory=list)  # orders the delivery service was given, repeats included
+    told: list[dict[str, Any]] = field(default_factory=list)  # what the owner's side was sent
 
 
 class System(Protocol):

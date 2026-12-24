@@ -431,7 +431,7 @@ class Outbox:
         db.execute("UPDATE outbox SET redrafts = ? WHERE id = ?", (tries, row["id"]))
         if tries > MAX_REDRAFTS:
             return self._refuse(db, row, guard, f"{why} (after {MAX_REDRAFTS} new drafts)")
-        body = {"type": "redraft", "prospect": row["person"], "origin": json.loads(row["origin"]), "returned_because": f"{why}. The person has not seen that draft, so do not mention it.", "outbox": row["id"], "at": self.clock.iso()}
+        body = {"type": "redraft", "prospect": row["person"], "kind": row["kind"], "origin": json.loads(row["origin"]), "returned_because": f"{why}. The person has not seen that draft, so do not mention it.", "outbox": row["id"], "at": self.clock.iso()}
         db.execute("INSERT INTO events (key, type, company, person, body, at, handler) VALUES (?,'redraft',?,?,?,?,?)",
                    (f"redraft|{row['id']}|{tries}", row["company"], row["person"], json.dumps(body), self.clock.iso(), row["agent"]))
         return self._set(db, row, "returned", guard=guard, why=why)

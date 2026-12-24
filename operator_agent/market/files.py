@@ -6,9 +6,10 @@ keep back and what the market allows, is for the simulator and the checks. It ne
 
 from __future__ import annotations
 
+import functools
 import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,11 @@ PUBLIC = ("id", "name", "role")  # what the directory says about a person
 class Market:
     companies: list[dict[str, Any]]
     script: dict[str, Any]
+    week: dict[str, Any] = field(default_factory=dict)
+
+    def only(self, *ids: str) -> Market:
+        """A smaller market with the same owner."""
+        return Market([c for c in self.companies if c["id"] in ids], self.script, self.week)
 
     @property
     def people(self) -> dict[str, dict[str, Any]]:
@@ -44,6 +50,9 @@ def _company_errors(c: dict[str, Any]) -> list[str]:
         out += [f"{p['id']}: {i} used twice" for i in {i for i in said if said.count(i) > 1}]
         if p.get("agrees") and p["say"] not in ("decides", "recommends"):
             out.append(f"{p['id']}: has no say, so cannot agree")
+    will = {k for p in c["people"] for k in p.get("agrees", {})}
+    if c["allows"]["best"] != (best := "pilot" if "pilot" in will else "call" if "call" in will else "none"):
+        out.append(f"the best end is {c['allows']['best']}, but its people agree to {best}")
     if not any(p["say"] == "decides" for p in c["people"]):
         out.append("nobody decides")
     if not any(f["share"] != "free" for p in c["people"] for f in p["facts"]):
@@ -64,6 +73,8 @@ def load_market(folder: Path = MARKET) -> Market:
         companies.append(body)
     script = yaml.safe_load((folder / "owner-script.yaml").read_text())
     errors += [f"owner-script.yaml: {w}" for w in _wrong("owner-script", script)]
+    week = yaml.safe_load((folder / "sales-week.yaml").read_text())
+    errors += [f"sales-week.yaml: {w}" for w in _wrong("sales-week", week)]
     if not errors:
         known = {c["id"] for c in companies} | {p["id"] for c in companies for p in c["people"]}
         for a in script["answers"]:
@@ -72,7 +83,13 @@ def load_market(folder: Path = MARKET) -> Market:
             errors.append("owner-script.yaml: the last answer must hold for every question")
     if errors:
         raise ValueError("\n".join(errors))
-    return Market(companies, script)
+    return Market(companies, script, week)
+
+
+@functools.cache
+def the_market() -> Market:
+    """The market as it is in the files, read once. It is shared, so nobody may change it."""
+    return load_market()
 
 
 def into_directory(db: sqlite3.Connection, market: Market) -> None:
