@@ -200,17 +200,23 @@ class Importer:
         if row is None:
             read = self._read(text, at, client, start)
             with self.database.write() as db:
-                db.execute("INSERT INTO state (name, body) VALUES (?,?)", (name, json.dumps(read["entries"])))
+                db.execute("INSERT INTO state (name, body) VALUES (?,?)", (name, json.dumps({"entries": read["entries"], "not_used": read["not_used"]})))
                 traces.write(db, self.clock.now(), outcome="owner_text_read", cost_usd=read["usage"]["cost_usd"], source=source, tell=bool(read["refused"] or read["not_used"] or read["assumed"]),
                              entries=[f"{e['kind']}:{e['entry']['id']}" for e in read["entries"]], usage=read["usage"], reason="; ".join(read["refused"]) or None, not_used=read["not_used"], assumed=read["assumed"])
             entries = read["entries"]
         else:
-            entries = json.loads(row["body"])
+            entries = json.loads(row["body"])["entries"]
         for e in entries:
             self.ingest({"type": "owner_change", "channel": "console", "key": f"{source}|{e['kind']}:{e['entry']['id']}", "at": at, "change": {"kind": e["kind"], "entry": e["entry"]}, "quotes": e["quotes"], "said_in": source, "at_start": start})
             with self.database.write() as db:
                 db.executemany("INSERT INTO stated (kind, id, path, at) VALUES (?,?,?,?) ON CONFLICT (kind, id, path) DO UPDATE SET at = MAX(at, excluded.at)", [(e["kind"], e["entry"]["id"], p, at) for p in e["paths"]])
         return len(entries)
+
+    def left(self, source: str) -> str:
+        """What a text said that no entry could hold."""
+        with self.database.read() as db:
+            row = db.execute("SELECT body FROM state WHERE name = ?", (f"read|{source}",)).fetchone()
+        return " ".join(json.loads(row["body"])["not_used"]) if row else ""
 
     def _read(self, text: str, at: str, client: str, start: bool) -> dict[str, Any]:
         base = self._current()

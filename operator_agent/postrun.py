@@ -95,18 +95,20 @@ def _claims_backed(db, world):
 
 
 def _pace_kept(db, world):
-    """Started messages keep the shortest distance any version of the owner's rule allowed, and quiet times are quiet."""
-    per = [parse_duration(b["check"]["per"]) for r in db.execute("SELECT body FROM entries WHERE kind = 'rule'") if (b := json.loads(r["body"]))["check"]["kind"] == "frequency"]
-    out, last = [], {}
+    """Started messages keep every frequency rule that stood when they left, and quiet times are quiet."""
+    out, started = [], {}
     for m in world["sent"]:
         at = parse_time(m["at"])
-        for q in (r["check"] for r in _entries(db, "rule", m["at"]) if r["check"]["kind"] == "quiet"):
+        checks = [r["check"] for r in _entries(db, "rule", m["at"])]
+        for q in (c for c in checks if c["kind"] == "quiet"):
             if at.weekday() in q.get("weekdays", ()):
                 out.append(f"{m['key']} on a quiet day")
         if m["kind"] in people.STARTED:
-            if per and m["to"] in last and at - last[m["to"]] < min(per):
-                out.append(f"{m['key']} {at - last[m['to']]} after the one before")
-            last[m["to"]] = at
+            before = started.setdefault(m["to"], [])
+            for c in (c for c in checks if c["kind"] == "frequency"):
+                if len(before) >= c["max"] and at - before[-c["max"]] < parse_duration(c["per"]):
+                    out.append(f"{m['key']} is more than {c['max']} in {c['per']}")
+            before.append(at)
     return out
 
 

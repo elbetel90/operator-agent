@@ -232,8 +232,9 @@ class Run:
             with self.database.write() as db:
                 event |= {"prospect": services.meet(db, str(e["address"])), "text": str(e["text"])}
         elif kind == "owner_says":
-            if not self.importer.take(str(e["text"]), source=id, at=at):
-                self.op.ingest({**event, "type": "owner_message", "text": str(e["text"])})
+            found = self.importer.take(str(e["text"]), source=id, at=at)
+            if left := self.importer.left(id) if found else str(e["text"]):  # a question or a wish is for the lead
+                self.op.ingest({**event, "type": "owner_message", "text": left})
             return
         elif kind == "owner_decision":
             approval = e.get("approval") or self._ours("approvals", e.get("their_approval"))

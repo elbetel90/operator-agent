@@ -641,7 +641,7 @@ class Outbox:
     def _next_step(db: sqlite3.Connection, person: str, number: int, now: datetime, stage: str | None) -> None:
         """Set the next follow-up from the rules, or leave the prospect dormant after the last one."""
         state = db.execute("SELECT * FROM pipeline WHERE person = ?", (person,)).fetchone()
-        cadence, frequency = people.rule_check(db, "follow_up"), people.rule_check(db, "frequency")
+        cadence = people.rule_check(db, "follow_up")
         if state is None or cadence is None or state["stage"] in ("opted_out", "declined", "handed_to_owner", "unfit", *people.DONE):
             return
         if people.company_state(db, person.split("/")[0]) == "blocked":  # we answered them, and may not start again
@@ -651,8 +651,8 @@ class Outbox:
                        (number, _iso(now), person))
             return
         gap = parse_duration(cadence["after"][number])
-        if state["slow_down"] and frequency:
-            gap = max(gap, parse_duration(frequency["slow_down_per"]))
+        if state["slow_down"]:
+            gap = max(gap, people.slow_down_gap(db))
         db.execute("UPDATE pipeline SET stage = ?, follow_ups = ?, next_step = 'follow_up', next_at = ?, updated_at = ? WHERE person = ?",
                    (stage or state["stage"], number, _iso(now + gap), _iso(now), person))
 

@@ -285,3 +285,17 @@ def test_a_stranger_who_writes_gets_an_answer(tmp_path):
     live.deliver("approval.decided", {"ticket": ticket, "verdict": "approved"}, "e2", "2027-01-04T11:00:00Z")
     live.turn()
     assert [m["to"] for m in live.world.services.mail.sent] == ["kim@new-team.example"]
+
+
+def test_the_lead_gets_the_owners_words_that_no_entry_holds(tmp_path):
+    live = Live(tmp_path, ("pellin",)).begin()
+    live.deliver("owner.message", {"body": "How many calls are booked?"}, "q1", "2027-01-05T10:00:00Z")
+    live.turn()
+    [e] = live.rows("SELECT body, status FROM events WHERE type = 'owner_message'")
+    assert json.loads(e["body"])["text"] == "How many calls are booked?" and e["status"] == "done"
+    importer = live.worker.run.importer
+    importer.take = lambda text, **more: 1  # it changed an entry, and one sentence was left
+    importer.left = lambda source: "And how is it going?"
+    live.deliver("owner.message", {"body": "A new price. And how is it going?"}, "q2", "2027-01-05T11:00:00Z")
+    live.turn()
+    assert [json.loads(r["body"])["text"] for r in live.rows("SELECT body FROM events WHERE type = 'owner_message' ORDER BY seq")][1:] == ["And how is it going?"]

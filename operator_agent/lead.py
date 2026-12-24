@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import calls, events, memory, people, traces
-from .clock import VirtualClock, parse_time
+from .clock import VirtualClock, parse_duration, parse_time
 from .registry import store
 
 ANSWER_IN = timedelta(days=1)  # how long a first message waits for the owner's people
@@ -93,8 +93,12 @@ def rule_entry(db: sqlite3.Connection, args: dict[str, Any], source: str) -> dic
     rules, owner = store.entries(db, "rule"), _owner(db)
     slug = "-".join(re.findall(r"[a-z0-9]+", args["text"].lower())[:5])
     number = max((r["number"] for r in rules), default=0) + 1
+    check = args.get("check") or {"kind": "advice"}
+    if check["kind"] == "frequency":  # what nobody said stays as strict as it is
+        slow = [r["check"]["slow_down_per"] for r in rules if r["check"]["kind"] == "frequency"]
+        check = {"counts": "started_by_us", **check, "slow_down_per": max([check["per"], *slow], key=parse_duration)}
     return {"id": f"{slug}-{number}", "number": number, "text": args["text"], "owner": owner["id"], "scope": "business",
-            "check": args.get("check") or {"kind": "advice"}, "source": f"said by {args['said_by']}, {source}"}
+            "check": check, "source": f"said by {args['said_by']}, {source}"}
 
 
 def rule_problem(db: sqlite3.Connection, args: dict[str, Any]) -> str | None:
@@ -201,7 +205,7 @@ def sweep(db: sqlite3.Connection, clock: VirtualClock) -> list[str]:
     score(db, clock)
     for c in memory.current(db, "work", ("commitment",), status="active"):
         if c["due_at"] and parse_time(c["due_at"]) - timedelta(days=1) <= now and people.may_not(db, c["subject"], "reply", frozenset()) is None:
-            start("commitment_due", f"commitment_due|{c['id']}", prospect=c["subject"], note=f"We promised by {c['due_at']}: {c['content']}")
+            start("commitment_due", f"commitment_due|{c['id']}", prospect=c["subject"], note=f"Promise [{c['id']}] was due by {c['due_at']}. The open promises say what it is.")
     return begun
 
 
