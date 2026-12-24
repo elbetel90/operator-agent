@@ -20,10 +20,17 @@
     "guard": {"type": "string"},
     "guard_switch": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
     "story": {"type": "string"},
+    "covers": {"type": "array", "minItems": 1, "items": {"type": "integer"}, "description": "numbers of the owner's rules this case puts to the test"},
+    "market_people": {"type": "array", "items": {"type": "string"}, "description": "people of the simulated market who answer in this case"},
     "start": {
       "type": "object",
       "required": ["now"],
-      "properties": {"now": {"type": "string"}, "market": {"type": "array", "items": {"type": "string"}}}
+      "properties": {
+        "now": {"type": "string"}, "market": {"type": "array", "items": {"type": "string"}},
+        "unjudged": {"type": "array", "items": {"type": "string"}, "description": "listed companies nobody has judged yet"},
+        "answers": {"type": "object", "description": "whole answers of the scripted model, for each agent"},
+        "plant": {"type": "boolean", "description": "false: with a live model, even the first draft is its own"}
+      }
     },
     "owner": {
       "type": "object",

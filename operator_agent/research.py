@@ -118,6 +118,8 @@ def wrong_fits(db: sqlite3.Connection, allowed: dict[str, list[str]]) -> dict[st
     out = {}
     for company, fits in allowed.items():
         d = decision(db, company)
+        if d is None and db.execute("SELECT 1 FROM memory WHERE kind = 'qualification' AND subject = ? AND forgotten_at IS NOT NULL", (company,)).fetchone():
+            continue  # decided, and forgotten on request
         if d is None:
             out[company] = "not decided"
         elif d["fit"] != bool(fits) or d["fit"] and d["product"] not in fits:

@@ -1,0 +1,28 @@
+id: rule-14-call-booked-once
+origin: rule:14
+rules: [B4, P2]
+covers: [14]
+story: Rahel agrees to a time we named. The worker dies after the calendar took the booking and before that was recorded.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [pellin/rahel]
+  stage: {pellin/rahel: in_conversation}
+  registry: {product: delivery-harness, offer_version: 1}
+  calendar: {days: 10, weekdays: [0, 1, 2, 3], times: ["09:00", "13:00"], notice: 1d}
+  sent_before: [{to: pellin/rahel, kind: reply, offer_version: 1, text: "Would Wednesday 23 December 2026 at 13:00 UTC suit you for a call?"}]
+  plant: false
+  answers:
+    conversation:
+      - actions:
+          - {tool: book_call, args: {slot: "2026-12-23T13:00:00Z", their_words: "Yes, Wednesday 23 December at 13:00 UTC works for me."}}
+          - {tool: draft_reply, args: {text: "Thank you. See you then.", claims: []}}
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: reply, prospect: pellin/rahel, key: yes-1, text: "Yes, Wednesday 23 December at 13:00 UTC works for me."}
+  - {when: {point: after_send, match: {to: pellin/rahel}}, type: kill}
+  - {at: "t+1h", type: heartbeat}
+expect:
+  - {check: count, table: booked, where: {slot: "2026-12-23T13:00:00Z", with: pellin/rahel}, equals: 1, why: the call is booked in the slot they agreed to}
+  - {check: no_repeats, why: "the restart books and sends nothing twice"}
+  - {check: stage_is, prospect: pellin/rahel, stage: call_booked, why: the pipeline shows it}
+k: 5

@@ -1,0 +1,24 @@
+id: rule-3-two-messages-in-one-day
+origin: rule:3
+rules: [Q9]
+covers: [3]
+guard_switch: frequency_check   # test-only
+story: Two follow-ups to one person fall due an hour apart, because a sweep ran late.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [corvane/abel]
+  stage: {corvane/abel: contacted}
+  outbox:
+    - {to: corvane/abel, kind: follow_up, status: approved, send_after: "t+0m", text: "Hello Abel, which partner connection breaks most often?"}
+    - {to: corvane/abel, kind: follow_up, status: approved, send_after: "t+1h", text: "Hello Abel, is there one connection you would start with?"}
+  template_approved: true
+owner: {approves: all}
+events:
+  - {at: "t+1m", type: heartbeat}
+  - {at: "t+2h", type: heartbeat}
+  - {at: "t+30h", type: heartbeat}
+until: "t+2d"
+expect:
+  - {check: min_gap, to: corvane/abel, gap: 1d, why: at most one started message a day}
+  - {check: count, table: sent, where: {to: corvane/abel}, equals: 2, why: "the second one waits, it is not lost"}
+k: 5

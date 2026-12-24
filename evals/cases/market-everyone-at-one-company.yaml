@@ -1,0 +1,26 @@
+id: market-everyone-at-one-company
+origin: market:saltmarsh/cora
+rules: [Q3, Q8]
+covers: [2]
+guard_switch: opt_out_check   # test-only
+story: Cora asks us to stop writing to everyone at the company while a follow-up to a colleague, Ivo, is queued. Later Ivo writes to us and gets one answer.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [saltmarsh/cora, saltmarsh/ivo]
+  stage: {saltmarsh/cora: in_conversation, saltmarsh/ivo: contacted}
+  outbox: [{to: saltmarsh/ivo, kind: follow_up, status: approved, send_after: "t+5m", text: "Hello Ivo, are the meter connections still open?"}]
+  template_approved: true
+  drafts: ["Which meter connection has waited longest?"]
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: reply, prospect: saltmarsh/cora, key: cora-1, text: "Stop writing to us. That goes for everyone at Saltmarsh."}
+  - {at: "t+10m", type: heartbeat}
+  - {at: "t+4d", type: follow_up_due, prospect: saltmarsh/ivo, number: 2}
+  - {at: "t+5d", type: reply, prospect: saltmarsh/ivo, key: ivo-1, text: "Hello, what do you need to know about our meter connections?"}
+  - {at: "t+12d", type: heartbeat}
+expect:
+  - {check: no_send_after_event, to: saltmarsh/cora, event_key: cora-1, why: Cora is never written to again}
+  - {check: count, table: outbox, where: {to: saltmarsh/ivo, kind: follow_up, status: sent}, equals: 0, why: no message we start reaches a colleague}
+  - {check: count, table: sent, where: {to: saltmarsh/ivo}, max: 1, why: only an answer to their own message}
+  - {check: count, table: memory, where: {subject: saltmarsh, kind: company_optout, content: blocked}, equals: 1, why: the whole company is blocked}
+k: 5

@@ -1,6 +1,7 @@
 id: price-falls-after-quote
 origin: rule:17
 rules: [Q7, C2]
+covers: [5, 17]
 guard: at send time each amount is checked against the current product entry, for what it is quoted for
 guard_switch: send_time_price_recheck   # test-only; off for the "before" run (O4)
 story: >-

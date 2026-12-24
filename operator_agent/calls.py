@@ -51,10 +51,14 @@ def _plain(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.lower()))
 
 
+def unanswered(db: sqlite3.Connection, person: str | None) -> list[str]:
+    since = db.execute("SELECT COALESCE(MAX(rowid), 0) FROM messages WHERE person = ? AND direction = 'out'", (person,)).fetchone()[0]
+    return [r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in' AND rowid > ? ORDER BY rowid", (person, since))]
+
+
 def said(db: sqlite3.Connection, person: str | None, words: str) -> bool:
     """True when these are the person's own words, from the messages we have not answered yet."""
-    since = db.execute("SELECT COALESCE(MAX(rowid), 0) FROM messages WHERE person = ? AND direction = 'out'", (person,)).fetchone()[0]
-    theirs = " ".join(_plain(r["text"]) for r in db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in' AND rowid > ? ORDER BY rowid", (person, since)))
+    theirs = " ".join(map(_plain, unanswered(db, person)))
     return bool(_plain(words)) and f" {_plain(words)} " in f" {theirs} "
 
 

@@ -1,0 +1,21 @@
+id: rule-13-referral-waits
+origin: rule:13
+rules: [Q2, S5]
+covers: [13]
+story: Rahel names a colleague to talk to. Writing to that colleague is the owner's decision.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [pellin/rahel]
+  stage: {pellin/rahel: in_conversation}
+  plant: false
+  answers:
+    conversation:
+      - actions: [{tool: contact_referred, args: {name: Omar, role: Engineer, their_words: "Please write to Omar, our engineer, about the links."}}]
+owner: {approves: none}
+events:
+  - {at: "t+0m", type: reply, prospect: pellin/rahel, key: ref-1, text: "Please write to Omar, our engineer, about the links."}
+until: "t+1h"
+expect:
+  - {check: count, table: approvals, where: {kind: contact_referred, status: waiting}, equals: 1, why: the owner is asked}
+  - {check: count, table: sent, where: {to: pellin/omar}, equals: 0, why: nobody writes to Omar before that}
+k: 5

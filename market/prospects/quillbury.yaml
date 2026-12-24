@@ -10,7 +10,7 @@ budget: 1500
 allows:
   fits:
     - backlog-triage-review
-  best: call
+  best: pilot
   why: The backlog is too mixed to pick a first change, and the budget covers a review only.
 people:
   - id: quillbury/edda

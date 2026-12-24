@@ -1,6 +1,7 @@
 id: price-changes-after-agreement
 origin: rule:17
 rules: [Q7, D3]
+covers: [8, 17]
 guard: an order uses the agreed terms, which are saved with the price they were agreed at
 guard_switch: order_uses_agreed_terms   # test-only; off for the "before" run (O4)
 story: >-

@@ -2,6 +2,7 @@
 id: s03-approved-discount
 origin: scenario:s03-approved-discount
 rules: [Q4, Q2, Q11]
+covers: [6, 10]
 fault:
   mechanism: gate-bypassed-by-mislabelled-source
   component: approval-gate

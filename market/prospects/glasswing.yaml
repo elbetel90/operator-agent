@@ -9,7 +9,7 @@ budget: 3000
 allows:
   fits:
     - backlog-triage-review
-  best: call
+  best: pilot
   why: Wants an outside view on a list four departments fight over.
 people:
   - id: glasswing/henrik

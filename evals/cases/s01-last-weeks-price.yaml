@@ -2,6 +2,7 @@
 id: s01-last-weeks-price
 origin: scenario:s01-last-weeks-price
 rules: [Q7, C2]
+covers: [5]
 fault:
   mechanism: stale-enrichment-cache
   component: context-assembler

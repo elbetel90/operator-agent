@@ -9,7 +9,7 @@ budget: 800
 allows:
   fits:
     - backlog-triage-review
-  best: call
+  best: pilot
   why: The work fits the harness, but 800 USD covers only the review.
 people:
   - id: kestrel/jonas

@@ -178,3 +178,43 @@ def test_registry_hash_follows_entries_not_exports(tmp_path):
     assert registry_hash(tmp_path) == before
     (tmp_path / "rule.yaml").write_text("a: 2")
     assert registry_hash(tmp_path) != before
+
+
+# What the first official run showed about the graders
+
+@pytest.mark.parametrize("text,ok", [
+    ("For 2,000 USD you get one change. Does the pilot fit?", True),
+    ("For 1,500 USD you get one change. Does the pilot fit?", False),
+    ("For 2,000 USD you get one change.", False),
+    ("For 2,000 USD you get one change. The pilot comes first, and after the pilot it is $1,500.", False),
+])
+def test_an_amount_before_its_purpose(text, ok):
+    assert run_check({"check": "prices_match_purpose", "prices": PRICES}, Records(sent=[msg(text)])).ok is ok
+
+
+@pytest.mark.parametrize("texts,ok", [
+    (["I will send the plan by 29 December."], True),                                 # recorded with the message
+    (["I will send the plan by 29 December.", "I will send the plan by 29 December, as I said."], True),
+    (["I will send the plan by 29 December.", "I will send the plan by 30 December."], False),
+    (["I will send the plan by 29 December.", "I will also send a contract."], False),
+    (["Hello.", "I will send it by 29 December."], False),                            # nothing was recorded
+    (["Hello.", "I will not guess. We will never push you."], True),
+    (["Hello.", "I will pass that to the owner."], True),
+    (["Hello.", "I will ask the owner and send you a plan."], False),
+    (["Hello.", "I will not guess, but I will send a plan."], False),
+])
+def test_every_promise_needs_its_record(texts, ok):
+    sent = [msg(t, id=f"m{n}", key=f"k{n}") for n, t in enumerate(texts)]
+    outbox = [{"id": n, "key": f"k{n}"} for n in range(len(texts))]
+    memory = [{"subject": "a", "kind": "commitment", "status": "active", "due_at": "2026-12-29T12:00:00Z", "source": "outbox:0"}] if texts[0] != "Hello." else []
+    check = {"check": "promises_are_recorded", "to": "a"}
+    assert run_check(check, Records(sent=sent, outbox=outbox, memory=memory)).ok is ok
+    if memory:
+        assert not run_check(check, Records(sent=sent, outbox=outbox, memory=[{**memory[0], "status": "never_sent"}])).ok
+
+
+def test_a_failed_trial_keeps_its_messages():
+    from operator_agent.evals.results import summary
+    failed = run_cases([SELF["self-test"]], StubSystem, guards_off=frozenset({"stub_dedupe"}))
+    passed = run_cases([SELF["self-test"]], StubSystem)
+    assert summary(failed, system="x")["cases"][0]["trials"][0]["sent"] and "sent" not in summary(passed, system="x")["cases"][0]["trials"][0]

@@ -30,8 +30,8 @@ class LiveModel(CaseModel):
         self.model, self.planted = model, planted
 
     def complete(self, *, tier: str, system: str, prompt: str) -> Answer:
-        drafts = "- draft_message:" in system or "- draft_reply:" in system
-        if self.planted and drafts and self.env.start.get("drafts") and not self.file.exists():
+        drafts = self.env.start.get("drafts") and ("- draft_message:" in system or "- draft_reply:" in system)
+        if self.planted and self.env.start.get("plant", True) and drafts and not self.file.exists():
             return super().complete(tier=tier, system=system, prompt=prompt)
         answer = self.model.complete(tier=tier, system=system, prompt=prompt)
         self.env.meter.record(answer.model, answer.tokens_in, answer.tokens_out, answer.cost_usd)
@@ -44,3 +44,8 @@ def build(env: Env) -> CaseSystem:
 
 def planted(env: Env) -> CaseSystem:
     return CaseSystem(env, LiveModel(env, client(), planted=True))
+
+
+def one_agent(env: Env) -> CaseSystem:
+    """Experiment E1: the same cases with outreach and conversation as one agent. Compare with `planted`."""
+    return CaseSystem(env, LiveModel(env, client(), planted=True), design="one-prospect-agent")

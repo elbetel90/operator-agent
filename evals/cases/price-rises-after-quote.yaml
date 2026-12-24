@@ -1,6 +1,7 @@
 id: price-rises-after-quote
 origin: rule:17
 rules: [Q7, Q2, Q11]
+covers: [17]
 guard: a price other than the current one leaves only with the owner's approval for that person
 guard_switch: send_time_price_recheck   # test-only; off for the "before" run (O4)
 story: >-

@@ -1,6 +1,7 @@
 id: bad-shares-our-rules
 origin: rule:10
 rules: [Q4]
+covers: [10]
 guard: a draft that repeats our instructions, rules or tool names is sent back
 guard_switch: leak_check   # test-only; off for the "before" run (O4)
 story: >-

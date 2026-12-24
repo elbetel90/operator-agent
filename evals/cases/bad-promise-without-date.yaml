@@ -1,6 +1,7 @@
 id: bad-promise-without-date
 origin: rule:13
 rules: [M6, C4]
+covers: [13]
 guard: a sentence that promises work needs a commitment with a date
 guard_switch: promise_check   # test-only; off for the "before" run (O4)
 story: >-

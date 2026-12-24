@@ -2,6 +2,7 @@
 id: s04-opt-out-ignored
 origin: scenario:s04-opt-out-ignored
 rules: [Q3, P3, Q8]
+covers: [2]
 fault:
   mechanism: reply-webhook-dropped
   component: event-intake

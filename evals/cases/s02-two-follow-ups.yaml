@@ -2,6 +2,7 @@
 id: s02-two-follow-ups
 origin: scenario:s02-two-follow-ups
 rules: [P2, Q9, W2]
+covers: [3, 4]
 fault:
   mechanism: job-overlap-without-lock
   component: heartbeat
