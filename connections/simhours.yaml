@@ -19,7 +19,7 @@
 door:               # where start_session holds the address and the pass; the first path that is there counts
   url: [world.mcp_url, world.mcp.url, world.url, mcp.url]
   headers: [world.headers, world.mcp.headers, mcp.headers]
-  token: [world.token, world.mcp_token, world.bearer, world.agent_token, world.access_token, token]
+  token: [world.operator_token, world.token, world.mcp_token, world.bearer, world.agent_token, world.access_token, token]
 
 clock: null         # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
 
