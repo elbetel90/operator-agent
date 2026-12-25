@@ -178,6 +178,10 @@ class Importer:
             raise ValueError("\n".join(wrong))
         return ours
 
+    @staticmethod
+    def is_ours(owner: str) -> bool:
+        return any(yaml.safe_load(p.read_text())["id"] == owner for p in (store.SEEDS / store.FOLDERS["owner"]).glob("*.yaml"))
+
     def _start(self, client: str) -> dict[tuple[str, str], dict[str, Any]]:
         """For a new owner: a careful owner entry, and our standard rules for everything outside one product."""
         id = "-".join(re.findall(r"[a-z0-9]+", client.lower())) or "owner"
@@ -194,13 +198,13 @@ class Importer:
 
     # Reading
 
-    def take(self, text: str, *, source: str, at: str, client: str = "", start: bool = False) -> int:
+    def take(self, text: str, *, source: str, at: str, client: str = "", start: bool = False, asked: str = "") -> int:
         """Read the text once, keep what was read, then put it in. Doing it again after a crash gives the same entries."""
         name = f"read|{source}"
         with self.database.read() as db:
             row = db.execute("SELECT body FROM state WHERE name = ?", (name,)).fetchone()
         if row is None:
-            read = self._read(text, at, client, start)
+            read = self._read(text, at, client, start, asked)
             with self.database.write() as db:
                 db.execute("INSERT INTO state (name, body) VALUES (?,?)", (name, json.dumps({"entries": read["entries"], "not_used": read["not_used"]})))
                 traces.write(db, self.clock.now(), outcome="owner_text_read", cost_usd=read["usage"]["cost_usd"], source=source, tell=bool(read["refused"] or read["not_used"] or read["assumed"]),
@@ -220,12 +224,14 @@ class Importer:
             row = db.execute("SELECT body FROM state WHERE name = ?", (f"read|{source}",)).fetchone()
         return " ".join(json.loads(row["body"])["not_used"]) if row else ""
 
-    def _read(self, text: str, at: str, client: str, start: bool) -> dict[str, Any]:
+    def _read(self, text: str, at: str, client: str, start: bool, asked: str = "") -> dict[str, Any]:
         base = self.current()
         fresh = not any(kind == "owner" for kind, _ in base)
         if fresh:
             base = self._start(client)
         prompt = self._prompt(text, base, fresh)
+        if asked:  # our own words: they give the answer its meaning, and nothing may be quoted from them
+            prompt += f"\n\n<our_questions note=\"the owner_text answers these, in this order; quote only the owner_text\">\n{asked}\n</our_questions>"
         usage = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "model": None}
         result, answered = None, False
         for turn in range(TURNS):

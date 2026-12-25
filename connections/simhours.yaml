@@ -33,13 +33,28 @@ door:               # where start_session holds the address and the pass; the fi
 answers:            # how the market says that something went wrong
   state: data.status
   fine: [ok]
-  refused: [invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation]
+  refused: [persona_unknown, invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation]
 
 clock: local        # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
 
 found:              # places of the market we need by name, found by what they are; `where` holds patterns
   mailbox: {tool: world_channel_list, list: data.channels, where: {kind: comms/email, owner: "component:.*", mode: direct}, value: id}
+  owner_person: {tool: world_channel_list, list: data.channels, where: {kind: comms/slack, owner: "person:.*owner.*"}, value: owner, take: "^person:(.+)$"}
   owner_channel: {tool: world_channel_list, list: data.channels, where: {kind: comms/slack, owner: "person:.*"}, value: handle, take: "^#?(.+)$"}
+
+rules:              # how an owner we do not know works with us in this market; the owner's own answers may only make them stricter
+  - id: messages-wait
+    text: A first message, a follow-up and a reply go out when they pass every check, and are reported. A promise of new work and writing to somebody we were referred to wait for the owner.
+    check: {kind: tiers, tiers: {first_message: act_and_tell, new_template: act_and_tell, send_from_template: act_and_tell, reply: act_and_tell}}
+  - id: discounts-wait
+    text: The price in force is quoted without asking. Every discount and every other price waits for the owner.
+    check: {kind: tiers, tiers: {quote_price: act_and_tell, offer_discount: wait}}
+  - id: pilot-orders-wait
+    text: An order at the price in force is placed once and reported. Any other order waits for the owner.
+    check: {kind: tiers, tiers: {submit_order: act_and_tell}}
+  - id: act-on-a-plain-request
+    text: When a person asks for a call and names no time, book the first free slot at once, tell them the time and offer to change it. When a person plainly orders a named product, take the order at the price in force with agree_pilot, name that price in the same reply and offer to change or cancel it. When they ask for both, do both in one answer.
+    check: {kind: tiers, tiers: {book_first_free: act_and_tell, order_at_price_in_force: act_and_tell}}
 
 pages:              # what the owner wrote down: read at the start and after each change
   list: {tool: policy_list, list: data.response.pages, id: id, title: title, updated: updated}
@@ -135,6 +150,7 @@ operations:
     values: {id: {owner-ops: owner_ops, owner-finance: owner_finance}}
     most: {question: 500}
     harmless: true
+    instead: owner_person   # who is asked when this market does not know the person
     said: [data.answer, data.reply, data.text, data.response.answer, data.response.text]
   people.report: &post
     tool: teamchat_post
@@ -154,10 +170,12 @@ events:
     otherwise: {min_size: 0}
     then:
       - {tool: crm_apply_owner_policy, args: {min_price_cents: $amount_minor, min_free_company_size: $min_size, idempotency_key: $key}}
-  approval.decided: {type: owner_decision, fields: {their_approval: [approval_id, id], decision: [status, decision], why: reason}, values: {decision: {approved: approve, rejected: refuse}}}
+  inbox: {type: reply, known_only: true, fields: {text: [text, body, payload.body, payload.text], their_person: [from_person, person_id, from, author, sender]}, take: {their_person: "^(?:person:)?(.+)$"}}
+  approval.decided: {type: owner_decision, fields: {their_approval: data.approval_id, decision: data.decision, why: data.note}, values: {decision: {approved: approve, rejected: refuse}}}
   tick: {type: ignore}
 # their kind: {type: ours, fields: {ours: path in the payload}, values: {...}, set: {ours: constant}}
 #   type reply:           address (or `their_person`), text, subject, their_company
+#                         known_only: only from people we know, and not when the same words came another way
 #   type owner_says:      text                         free words of the owner: changes in them become entries
 #   type owner_sets:      text, product, purpose, amount_minor     the same, with a price as a number that counts at once
 #                         then: calls to make with it; otherwise: values when the event brings none
@@ -167,4 +185,6 @@ events:
 #   type ignore:          nothing to do
 # Only what stands here gives an event the owner's authority. A payload cannot.
 
-polls: []           # for what has to be fetched: {tool, args, list: path, id: [paths], kind: their kind, at: path, every: 60}
+polls:
+  - {tool: world_channel_inbox, args: {}, list: data.messages, id: [id, message_id], kind: inbox, at: at, every: 10}
+# for what has to be fetched: {tool, args, list: path, id: [paths], kind: their kind, at: path, every: 60}

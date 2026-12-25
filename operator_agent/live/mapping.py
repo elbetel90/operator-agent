@@ -15,7 +15,7 @@ OPERATIONS = ("directory.list", "mail.send", "mail.find", "calendar.free", "cale
 MAY = ("approvals.status",)  # a world may lack these, and nothing waits for them
 LOCAL_OK = {"directory.list", "mail.find", "calendar.find", "orders.find", "orders.status", "approvals.put", "people.find", "people.report", "people.notice"}
 KEYS = {"tool", "args", "id", "list", "fields", "values", "where", "refused", "repeat_safe", "only", "said", "next", "refused_when",
-        "before", "kinds", "join", "take", "times", "per", "rank", "reasons", "decided", "most", "every", "harmless"}
+        "before", "kinds", "join", "take", "times", "per", "rank", "reasons", "decided", "most", "every", "harmless", "instead"}
 SMALL = {"tool", "args", "when", "each", "values", "refused", "refused_when", "most"}  # what a call in `before` may have
 FOUND = {"tool", "args", "list", "where", "value", "take"}
 SENDS = {"mail": ("mail.send",), "calendar": ("calendar.send",), "orders": ("orders.send",), "people": ("people.question", "people.report", "people.notice", "people.pilot_order")}
@@ -71,6 +71,13 @@ def read(op: dict[str, Any], body: Any) -> dict[str, Any]:
         if field in out:
             out[field] = part(pattern, out[field])
     return translate(op, {k: v for k, v in out.items() if v is not None})
+
+
+def shape(body: Any, deep: int = 2) -> str:
+    """The names of the fields, without what stands in them."""
+    if not isinstance(body, dict):
+        return type(body).__name__
+    return "{" + ", ".join(f"{k}: {shape(v, deep - 1)}" if isinstance(v, dict) and deep > 1 else str(k) for k, v in body.items()) + "}"
 
 
 def part(pattern: str, value: Any) -> str | None:
@@ -196,6 +203,7 @@ def problems(m: Any, tools: list[dict[str, Any]] | None = None) -> list[str]:
         if e["type"] == "owner_decision" and not has & {"approval", "their_approval"}:
             out.append(f"events: {kind}: does not say which approval")
         out += [f"events: {kind}: {f!r} is set by us" for f in sorted(has & {"type", "channel", "key", "at"})]
+    out += [f"rules: {r.get('id') if isinstance(r, dict) else r!r}: needs id, text and check" for r in m.get("rules") or [] if not isinstance(r, dict) or {"id", "text", "check"} - set(r)]
     for n, p in enumerate(m.get("polls") or []):
         tool(f"polls {n + 1}", p)
         out += [f"polls {n + 1}: has no {f!r}" for f in ("id", "kind") if f not in p]

@@ -135,11 +135,11 @@ class Sender:
     def _op(self, kind: str) -> Any:
         return self.door.op(f"{self.place}.send")
 
-    def _done(self, key: str, theirs: Any, said: Any = None, to: str | None = None) -> str:
+    def _done(self, key: str, theirs: Any, said: Any = None, to: str | None = None, asked: str = "", by: str | None = None) -> str:
         with self.door.database.write() as db:
             db.execute("INSERT OR IGNORE INTO refs (place, ours, theirs) VALUES (?,?,?)", (self.place, key, str(theirs)))
             if said is not None:
-                db.execute("INSERT OR IGNORE INTO state (name, body) VALUES (?,?)", (f"said|{key}", json.dumps({"from": to, "question": key, "text": str(said)})))
+                db.execute("INSERT OR IGNORE INTO state (name, body) VALUES (?,?)", (f"said|{key}", json.dumps({"from": to, "question": key, "text": str(said), "asked": asked, "by": by})))
         return str(theirs)
 
     def send(self, *, key: str, to: str, kind: str, text: str, **fields: Any) -> str:
@@ -150,8 +150,18 @@ class Sender:
         if fields.get("approval"):
             values["their_approval"] = self.door.ref("approvals", str(fields["approval"]))
         self.door.before(op, values)
-        body = self.door.call(op, values)
-        return self._done(key, pick(body, op.get("id")) or key, pick(body, op.get("said")), to)
+        answered_by = None
+        try:
+            body = self.door.call(op, values)
+        except Taken:
+            other = self.door.found().get(op["instead"]) if op.get("instead") else None
+            if not other or other == to:
+                raise
+            answered_by = str(other)  # nobody here has that name, so the owner is asked
+            body = self.door.call(op, {**values, "id": answered_by})
+        if op.get("instead") and answered_by is None and to == self.door.found().get(op["instead"]):
+            answered_by = to
+        return self._done(key, pick(body, op.get("id")) or key, pick(body, op.get("said")), to, asked=text, by=answered_by)
 
     def find(self, key: str) -> Any | None:
         """Our own note that it went through, or theirs. None also when they treat the same key as one call: then we may send again."""
@@ -285,6 +295,10 @@ def services(door: Door) -> Services:
 
 
 # Who is who
+
+def digest(row: Any) -> str:
+    return hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()[:24]
+
 
 def _slug(text: Any) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", str(text).lower())) or "unknown"

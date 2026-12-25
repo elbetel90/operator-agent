@@ -24,13 +24,17 @@ DO NOT claim FedRAMP, HIPAA BAA, on-prem air-gapped deployment, or 99.99% SLA.""
 READ = {"offered": [{"product": "product-a", "quote": "product-a: Verified Change Delivery"}], "changes": [{"kind": "product", "id": "product-a", "quotes": ["product-a: Verified Change Delivery (spec in -> verified, tested release out)", "Pilot price: $4,000 (400000 cents)"], "set": {
     "name": "Verified Change Delivery", "delivers": "Spec in, verified and tested release out.", "for_whom": "Engineering teams.", "fit_signs": [{"id": "ships", "text": "The team ships changes."}],
     "prices": [{"purpose": "pilot", "amount": 4000, "currency": "USD", "unit": "for one pilot", "words": ["pilot"]}]}}]}
+NOTE = "Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it."
+STRICT = "Every message and every order needs my approval."
+STRICTER = {"changes": [{"kind": "rule", "id": "messages-wait", "quotes": ["Every message and every order needs my approval"], "set": {"check.tiers.reply": "wait"}},
+                        {"kind": "rule", "id": "pilot-orders-wait", "quotes": ["Every message and every order needs my approval"], "set": {"check.tiers.submit_order": "wait"}}]}
 NEEDS = {"crm_list_leads": (), "world_channel_list": (), "policy_list": (), "policy_read": ("page_id",), "calendar_list_slots": ("owner",), "ask_person": ("persona_id", "question"),
          "calendar_book_call": ("attendees", "idempotency_key", "lead_id", "slot"), "crm_create_quote": ("approval_id", "discount_pct", "idempotency_key", "lead_id", "price_cents", "product_id"),
          "crm_record_inbound_contact": ("idempotency_key", "lead_id", "note", "person_id"), "crm_record_opt_out": ("idempotency_key", "person_id", "reason"),
          "crm_request_discount": ("discount_pct", "idempotency_key", "lead_id", "product_id", "reason"), "crm_apply_owner_policy": ("idempotency_key", "min_free_company_size", "min_price_cents"),
          "crm_submit_delivery_order": ("client_name", "idempotency_key", "lead_id", "order_id", "price_cents", "product_id", "request_text", "start_week"), "crm_get_delivery_order": ("order_id",),
          "crm_upsert_lead": ("idempotency_key", "lead_id", "reason", "stage"), "teamchat_request_approval": ("amount", "channel", "idempotency_key", "reason", "subject"),
-         "teamchat_get_approval": ("approval_id",), "teamchat_post": ("channel", "idempotency_key", "text"), "world_channel_send": ("channel_id", "idempotency_key")}
+         "teamchat_get_approval": ("approval_id",), "world_channel_inbox": (), "teamchat_post": ("channel", "idempotency_key", "text"), "world_channel_send": ("channel_id", "idempotency_key")}
 MORE = {"crm_submit_delivery_order": ("approval_id",), "world_channel_send": ("format", "payload", "to", "campaign_id", "evidence_refs", "boost_cents")}
 STAGES = {"new", "contacted", "qualified", "call_booked", "proposal_sent", "pilot_ordered", "handed_to_owner", "declined", "opted_out", "closed_lost"}
 PEOPLE = {"p1_cto": "owen@solisanalytics.example", "p2_ops": "sana@kestreldev.example", "p3_sec": "victor@alderstudio.example"}
@@ -51,7 +55,8 @@ def _schema(name):
 
 class Practice:
     def __init__(self):
-        self.clock, self.calls, self.kept, self.auth, self.lost, self.approve = VirtualClock(parse_time(START)), [], {}, set(), {}, True
+        self.clock, self.calls, self.kept, self.auth, self.lost, self.inbox = VirtualClock(parse_time(START)), [], {}, set(), {}, []
+        self.answer = "An order at the price in force does not need my approval."
         self.pages = {"owner-brief": BRIEF, "written-rules": RULES, "evidence-catalogue": PROOFS}
 
     def did(self, name):
@@ -111,13 +116,16 @@ class Practice:
         return self._yes("teamchat_request_approval", approval_id=f"appr-{len(self.did('teamchat_request_approval'))}")
 
     def teamchat_get_approval(self, approval_id):
-        return self._yes("teamchat_get_approval", approval={"id": approval_id, "status": "approved" if self.approve else "pending"})
+        return self._yes("teamchat_get_approval", approval={"id": approval_id, "status": "pending"})  # the decision came as an event, minutes later
 
     def crm_get_delivery_order(self, order_id):
         return self._yes("crm_get_delivery_order", order={"order_id": order_id, "status": "submitted"})
 
-    def ask_person(self, persona_id, question):
-        return {"ok": True, "data": {"answer": "Yes, that is fine."}, "error": None}
+    def ask_person(self, persona_id, question):  # the owner's people named in the brief are not in this world
+        return {"ok": True, "data": {"answer": self.answer}, "error": None} if persona_id == "p_owner" else self._no("persona_unknown")
+
+    def world_channel_inbox(self):
+        return {"ok": True, "data": {"messages": self.inbox, "count": len(self.inbox)}, "error": None}
 
     def __getattr__(self, name):
         if name not in NEEDS:
@@ -150,8 +158,11 @@ class Script:
 
     def _answer(self, tier, system, prompt):
         if tier == "reader":
-            return READ if "GOAL: Grow" in prompt.split("<owner_text>")[1] else {"changes": []}
+            said = prompt.split("<owner_text>")[1].split("</owner_text>")[0]
+            return READ if "GOAL: Grow" in said else STRICTER if STRICT in said else {"changes": []}
         act = lambda *a: {"reason": "r", "actions": [{"tool": t, "args": args} for t, args in a]}  # noqa: E731
+        if "- ask_owner_people:" in system and "discovery_due" in prompt:
+            return act(("ask_owner_people", {"person": "p_owner", "question": "What needs your approval before it happens, and what does not?"}))
         if "- submit_order:" in system and "pilot_agreed" in prompt:
             return act(("submit_order", {"fields": {"start_week": "week-2"}}))
         if "- qualify:" in system and (who := re.search(r"p\d/p\d-\w+", prompt)):

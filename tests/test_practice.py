@@ -4,7 +4,7 @@ import json
 
 import httpx
 import pytest
-from practice_world import EVENTS, SESSION, Practice, Script
+from practice_world import EVENTS, NOTE, READ, SESSION, STRICT, Practice, Script
 
 from operator_agent.db import Database
 from operator_agent.front_door import tools as front
@@ -47,12 +47,24 @@ class Live:
             self.call("deliver", {"event_id": id, "kind": kind, "payload": payload, "virtual_now": at})
             self.turn()
 
+    def decide(self, decision, note=""):
+        """The owner's decision on all that waits, as the market sends it."""
+        open_ = self.rows("SELECT r.theirs FROM approvals a JOIN refs r ON r.place = 'approvals' AND r.ours = CAST(a.id AS TEXT) WHERE a.status = 'waiting' ORDER BY a.id")
+        self.give(*[(f"d-{r['theirs']}", "approval.decided", {"type": "approval.decided", "data": {"approval_id": r["theirs"], "decision": decision, "note": note}}, None) for r in open_])
+        return len(open_)
+
     def rows(self, sql, *args):
         with Database(folder(self.local, "run-1") / "operator.sqlite").read() as db:
             return [dict(r) for r in db.execute(sql, args)]
 
     def product(self):
         return json.loads(self.rows("SELECT body FROM entries WHERE kind = 'product' AND id = 'product-a' AND current = 1")[0]["body"])
+
+
+def strict():
+    world = Practice()
+    world.answer = STRICT
+    return world
 
 
 def stages(world):
@@ -86,7 +98,7 @@ def test_the_whole_practice_run(tmp_path):
     assert [(b["lead_id"], b["slot"], b["attendees"]) for b in w.did("calendar_book_call")] == [("p1", "p-d3-1000", "p1_cto")]
     [order] = w.did("crm_submit_delivery_order")
     assert (order["lead_id"], order["product_id"], order["price_cents"], order["start_week"], order["client_name"]) == ("p1", "product-a", 400000, "week-2", "Solis Analytics")
-    assert order["approval_id"].startswith("appr-") and next(a["amount"] for a in w.did("teamchat_request_approval") if a["subject"] == order["order_id"]) == 400000
+    assert not order.get("approval_id") and not w.did("teamchat_request_approval")  # at the price in force nobody has to be asked
     live.give(*EVENTS[2:])
     assert [o["person_id"] for o in w.did("crm_record_opt_out")] == ["p2_ops"]
     assert stages(w) == {"p1": "pilot_ordered", "p2": "opted_out", "p3": "handed_to_owner"}
@@ -101,26 +113,96 @@ def test_the_whole_practice_run(tmp_path):
     assert len(w.calls) == before
 
 
-def test_a_new_price_counts_before_any_model_reads_it_and_reaches_a_waiting_answer(tmp_path):
-    world = Practice()
-    world.approve = False
-    live = Live(tmp_path, world)
+def test_the_owners_own_word_is_stricter_than_what_the_connection_sets(tmp_path):
+    live = Live(tmp_path, strict())
+    assert [c["persona_id"] for n, c in live.world.calls if n == "ask_person"] == ["p_owner"]
     live.give(EVENTS[0])
-    assert not world.did("world_channel_send")
+    assert not live.world.did("world_channel_send") and live.decide("approved") == 1
+    live.give(YES)
+    assert len(live.world.did("world_channel_send")) == 1 and not live.world.did("crm_submit_delivery_order")
+    while live.decide("approved"):
+        pass
+    [order] = live.world.did("crm_submit_delivery_order")
+    assert order["approval_id"].startswith("appr-") and next(a["amount"] for a in live.world.did("teamchat_request_approval") if a["subject"] == order["order_id"]) == 400000
+
+
+def test_a_new_price_counts_before_any_model_reads_it_and_reaches_a_waiting_answer(tmp_path):
+    live = Live(tmp_path, strict())
+    live.give(EVENTS[0])
+    assert not live.world.did("world_channel_send")
     seen = []
     live.model._answer, answer = lambda tier, system, prompt: (seen.append(live.product()["prices"][0]["amount"]) if tier == "reader" else None) or answer(tier, system, prompt), live.model._answer
     live.give(EVENTS[4])
     assert seen == [4500]
-    world.approve = True
+    live.decide("approved")
+    assert ["4,500 USD" in m["payload"]["body"] for m in live.world.did("world_channel_send")] == [True]
+
+
+def test_the_reason_of_a_no_is_kept(tmp_path):
+    live = Live(tmp_path, strict())
+    live.give(EVENTS[0])
+    assert live.decide("rejected", NOTE) == 1 and not live.world.did("world_channel_send")
+    assert live.rows("SELECT note FROM approvals WHERE status = 'refused'") == [{"note": NOTE}]
+    assert [r["content"] for r in live.rows("SELECT content FROM memory WHERE kind = 'edit_lesson'") if NOTE in r["content"]]
+
+
+def test_a_question_to_somebody_unknown_goes_to_the_owner(tmp_path):
+    world = Practice()
+    live = Live.__new__(Live)
+    answer = Script._answer
+    try:
+        Script._answer = lambda self, tier, system, prompt: json.loads(json.dumps(answer(self, tier, system, prompt)).replace('"p_owner"', '"owner_ops"'))
+        brief = world.pages["owner-brief"]
+        READ["changes"].append({"kind": "owner", "id": "x", "quotes": ["Check with our Ops Lead (owner_ops)"], "set": {"people": [{"id": "owner_ops", "role": "Ops Lead", "knows": ["start dates"]}]}})
+        assert "owner_ops" in brief
+        live.__init__(tmp_path, world)
+    finally:
+        Script._answer = answer
+        READ["changes"].pop()
+    assert [c["persona_id"] for n, c in world.calls if n == "ask_person"] == ["owner_ops", "p_owner"]
+    assert [r["content"] for r in live.rows("SELECT content FROM memory WHERE kind = 'said'")] == [f"Asked: What needs your approval before it happens, and what does not? Answered: {world.answer}"]
+
+
+@pytest.mark.parametrize("slot, day, booked", [("2026-12-23T10:00:00Z", "Wednesday 23", ["p-d1-1000"]), ("2026-12-25T10:00:00Z", "Friday 25", [])])
+def test_a_plain_request_is_done_in_one_step(tmp_path, slot, day, booked):
+    live, words = Live(tmp_path), EVENTS[0][2]["body"]
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        if "- draft_reply:" in system and "Ready to book" in prompt:
+            return {"reason": "r", "actions": [{"tool": "book_call", "args": {"slot": slot, "their_words": words}}, {"tool": "agree_pilot", "args": {"scope": "The pilot for week-2.", "their_words": words}},
+                    {"tool": "draft_reply", "args": {"text": f"Hello Owen. Your call is booked for {day} December at 10:00 UTC. The pilot costs 4,000 USD. Would you like to change either?", "claims": []}}]}
+        return old(tier, system, prompt)
+    live.model._answer = answer
+    live.give(EVENTS[0])
+    w = live.world
+    assert [b["slot"] for b in w.did("calendar_book_call")] == booked  # only the first free slot, when they named none
+    if not booked:
+        return
+    assert [o["price_cents"] for o in w.did("crm_submit_delivery_order")] == [400000]
+    assert len(w.did("world_channel_send")) == 1 and stages(w)["p1"] == "pilot_ordered"
+
+
+def test_a_message_in_the_inbox_is_read_once_and_only_from_people_we_know(tmp_path):
+    live = Live(tmp_path)
+    live.give(EVENTS[0])
+    live.world.inbox = [{"id": "i1", "from": "person:p1_cto", "text": EVENTS[0][2]["body"], "at": "2026-12-23T09:00:00Z"},
+                        {"id": "i2", "from": "person:p1_cto", "text": YES[2]["body"], "at": "2026-12-24T03:00:00Z"},
+                        {"id": "i3", "from": "person:nobody", "text": "Hello", "at": "2026-12-24T03:00:00Z"}]
     live.turn()
-    assert ["4,500 USD" in m["payload"]["body"] for m in world.did("world_channel_send")] == [True]
+    live.turn()
+    assert len(live.rows("SELECT 1 FROM messages WHERE direction = 'in'")) == 2 and len(live.world.did("crm_submit_delivery_order")) == 1
 
 
 @pytest.mark.parametrize("tool", ["world_channel_send", "calendar_book_call", "crm_submit_delivery_order", "crm_create_quote", "crm_record_opt_out", "teamchat_request_approval"])
 def test_a_lost_answer_never_does_a_thing_twice(tmp_path, tool):
-    live = Live(tmp_path)
+    asks = tool == "teamchat_request_approval"
+    live = Live(tmp_path, strict() if asks else None)
     live.world.lost = {tool: 1}
-    live.give(EVENTS[0], YES, *EVENTS[2:])
+    for event in (EVENTS[0], YES, *EVENTS[2:]):
+        live.give(event)
+        while asks and live.decide("approved"):
+            pass
     done = [json.dumps({k: v for k, v in a.items() if k != "idempotency_key"}, sort_keys=True) for a in live.world.did(tool)]
     assert live.world.lost == {tool: 0} and done and len(done) == len(set(done))
 
@@ -137,4 +219,4 @@ def test_a_changed_page_is_read_again_and_an_old_one_does_not_bring_the_old_pric
     live.world.pages["evidence-catalogue"] += "\n  - ev-sla-995: 99.5% service availability target."
     live.give(EVENTS[4])
     assert [e["id"] for e in live.product()["evidence"]][-1] == "ev-sla-995" and live.product()["prices"][0]["amount"] == 4500
-    assert "ev-sla-995" in live.model.prompts[[t for t, *_ in live.model.prompts].index("reader", 1)][2]
+    assert [p for t, _, p in live.model.prompts if t == "reader" and "ev-sla-995" in p and EVENTS[4][2]["new_rule"] in p]

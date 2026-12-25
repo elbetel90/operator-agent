@@ -117,6 +117,8 @@ class Operator:
             self._by_code(db, seq, "people_answer", "ignored: not an answer to a question of ours", tell=True)
             db.execute("UPDATE events SET status = 'ignored' WHERE seq = ?", (seq,))
             return
+        if event.get("read"):  # the owner answered, and the answer has become entries already
+            self._by_code(db, seq, "people_answer", "the owner's own words")
         memory.add(db, scope="business", subject=event["from"], kind="said", content=f"Asked: {asked['question']} Answered: {event['text']}", source=f"event:{seq}", at=self.clock.iso(), confidence="stated")
 
     def _forget(self, db: sqlite3.Connection, person: str, seq: int) -> None:

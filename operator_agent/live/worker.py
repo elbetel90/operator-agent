@@ -34,7 +34,7 @@ from .runs import DOOR, folder, stop_event
 logger = logging.getLogger("operator_agent.worker")
 AGAIN_S = 30  # between two tries at something that failed, and between two looks at work that waits
 TRIES = 5
-STEPS = 4  # of a start
+STEPS = 5  # of a start
 
 
 class Alive:
@@ -162,7 +162,7 @@ class Run:
                                        f"Products to sell in this run: {sold}" if sold and written else "", pages.words(written)) if x)
         client = str(self.body.get("client_name") or "")
         for name, step in (("entries", lambda: self.importer.seed(client, text)), ("directory", lambda: services.take_directory(self.door)),
-                           ("brief", lambda: self._brief(text, client)), ("proofs", lambda: self._proofs(written, self.get("begun"), "start"))):
+                           ("brief", lambda: self._brief(text, client)), ("proofs", lambda: self._proofs(written, self.get("begun"), "start")), ("terms", lambda: self._terms_of(client))):
             if name not in done:
                 logger.info("start: %s", name)
                 result = step()
@@ -187,6 +187,23 @@ class Run:
         for entry in changed:
             self._change("product", entry, f"{source}|proofs|{entry['id']}", at, start=source == "start")
         return len(changed)
+
+    def _terms_of(self, client: str) -> int:
+        """What the connection sets for an owner we do not know: the rules they work by with us, and how to reach them."""
+        entries = self.importer.current()
+        owner = next((b for (kind, _), b in entries.items() if kind == "owner"), None)
+        if owner is None or self.importer.is_ours(owner["id"]):
+            return 0
+        at, n = self.get("begun"), max((b["number"] for (kind, _), b in entries.items() if kind == "rule"), default=0)
+        for r in self.map.get("rules") or []:
+            old = entries.get(("rule", r["id"]))
+            n += old is None
+            self._change("rule", {"scope": "business", "number": old["number"] if old else n, "owner": owner["id"], "source": "set for this connection", **r}, f"start|terms|{r['id']}", at, start=True)
+        if (id := self.door.found().get("owner_person")) and id not in [p["id"] for p in owner["people"]]:
+            owner["people"].append({"id": id, "role": "The owner", "knows": ["what needs approval", "rules written down nowhere", "whatever the others cannot answer"]})
+            owner["lineage"] = {"changed_by": "owner", "why": "The owner can be asked here."}
+            self._change("owner", owner, "start|terms|owner", at, start=True)
+        return len(self.map.get("rules") or [])
 
     def _brief(self, text: str, client: str) -> int:
         """A brief nobody can read must not stop the run for good: after some tries we go on with the entries we have, and say so."""
@@ -224,7 +241,7 @@ class Run:
                 logger.info("event %s: %s", r["id"], how["type"])
             except (KeyError, TypeError, ValueError, AttributeError, Unreadable) as e:  # its shape is not what the map says
                 tries = int(self._note(r["id"]) or 0) + 1
-                logger.error("event %s: cannot be used (%s), try %d", r["id"], type(e).__name__, tries)
+                logger.error("event %s: cannot be used (%s), try %d; it has %s", r["id"], type(e).__name__, tries, mapping.shape(r["body"].get("payload")))
                 self._mark(r["id"], "refused" if tries >= TRIES else "failed", str(tries))
         return done
 
@@ -251,6 +268,8 @@ class Run:
             raise ValueError(missing)
         event: dict[str, Any] = {"type": kind, "key": id, "at": at, "channel": "console" if kind in mapping.CONSOLE else "world"}
         if kind == "reply":
+            if how.get("known_only") and not (e.get("their_person") and self._ours("person", e["their_person"])) or how.get("known_only") and self._heard(id, e):
+                return
             with self.database.write() as db:
                 event |= {"prospect": services.meet(db, e.get("address"), e.get("their_person"), e.get("their_company")), "text": str(e["text"])}
             if (subject := str(e.get("subject") or "").strip()) and subject.lower() not in event["text"].lower():
@@ -326,6 +345,13 @@ class Run:
                 found += self.op.ingest({"type": "owner_decision", "channel": "console", "key": f"decided|{ours}", "approval": int(ours), "decision": choice})
         return found
 
+    def _heard(self, id: str, e: dict[str, Any]) -> bool:
+        """The same words came by the other way already."""
+        with self.database.read() as db:
+            old = [r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in'", (self._ours("person", e["their_person"]),))]
+        words = " ".join(str(e["text"]).split()).lower()
+        return any(words in " ".join(t.split()).lower() for t in old)
+
     def _ours(self, place: str, theirs: Any) -> str | None:
         with self.database.read() as db:
             row = db.execute("SELECT ours FROM refs WHERE place = ? AND theirs = ?", (place, str(theirs))).fetchone()
@@ -348,18 +374,34 @@ class Run:
             self.polled[n] = time.monotonic()
             rows = mapping.pick(self._try(p), p.get("list") or ".")
             ids = p["id"] if isinstance(p["id"], list) else [p["id"]]
-            found += self.take([{"id": f"poll|{n}|" + "|".join(str(mapping.pick(r, i)) for i in ids), "body": {"kind": p["kind"], "payload": r, "virtual_now": mapping.pick(r, p.get("at"))}}
+            found += self.take([{"id": f"poll|{n}|" + ("|".join(str(mapping.pick(r, i)) for i in ids) if any(mapping.pick(r, i) is not None for i in ids) else services.digest(r)), "body": {"kind": p["kind"], "payload": r, "virtual_now": mapping.pick(r, p.get("at"))}}
                                 for r in rows if isinstance(r, dict)] if isinstance(rows, list) else [])
         return found
 
     def answers(self) -> int:
         """Answers of the owner's people that came back with the question itself."""
         with self.database.read() as db:
-            said = [(r["name"], json.loads(r["body"])) for r in db.execute("SELECT * FROM state WHERE name LIKE 'said|%'").fetchall()]
+            said = [(r["name"], json.loads(r["body"])) for r in db.execute("SELECT * FROM state WHERE name LIKE 'said|%' ORDER BY rowid").fetchall()]
+        said = self._owners_words(said)
         new = sum(self.op.ingest({"type": "people_answer", "channel": "people", "key": f"answer|{name}", **body}) for name, body in said if body["question"].startswith("question|"))
         with self.database.write() as db:
             db.executemany("DELETE FROM state WHERE name = ?", [(name,) for name, _ in said])
         return new
+
+    def _owners_words(self, said: list[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]]:
+        """What the owner answered becomes entries, read in one go. The map says who the owner is; nobody else's answer is taken this way."""
+        theirs = [(name, b) for name, b in said if b.get("by") and b["question"].startswith("question|")]
+        out = [(name, {k: v for k, v in b.items() if k not in ("asked", "by")}) for name, b in said]
+        if not theirs:
+            return out
+        source = f"answers|{theirs[0][0]}|{len(theirs)}"
+        try:
+            self.importer.take("\n\n".join(b["text"] for _, b in theirs), source=source, at=self.clock.iso(), asked="\n".join(f"{n}. {b['asked']}" for n, (_, b) in enumerate(theirs, 1)))
+        except Unreadable as e:  # then the lead reads them, as it does for everybody else
+            logger.error("the owner's answers could not be read: %s", str(e)[:200])
+            return out
+        read = {name for name, _ in theirs}
+        return [(name, {**b, "read": True} if name in read else b) for name, b in out]
 
     # The work
 
@@ -487,6 +529,8 @@ class Worker:
         self.sign("at work")
         if len(run.get("ready") or []) < STEPS:
             run.begin()
+            run.heartbeat()
+            run.work()  # the owner is asked before we answer anybody
         run.tick()
         new = run.take(events) + run.poll() + run.answers() + run.decisions()
         beat_due = run.heartbeat()
