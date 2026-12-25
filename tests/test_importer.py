@@ -155,3 +155,10 @@ def test_a_limit_in_everyday_words_is_held_by_code(tmp_path):
     assert entry(database, "rule", "limit")["check"] == {"kind": "frequency", "max": 2, "per": "7d", "counts": "started_by_us", "slow_down_per": "7d"}
     note = traces(database, "owner_text_read")[0]
     assert note["tell"] and note["assumed"] == ["rule kind: the agents read it, but no code holds it"]
+
+
+def test_a_correction_changes_only_what_was_refused():
+    from operator_agent.importer import Importer
+    one, two, new = ({"kind": "rule", "id": i, "set": {"text": t}, "quotes": ["q"]} for i, t in (("a", "1"), ("b", "1"), ("b", "2")))
+    offered = [{"product": "p", "quote": "q"}]
+    assert Importer._joined({"offered": offered, "changes": [one, two]}, {"offered": [], "changes": [new]}) == {"offered": offered, "changes": [one, new]}

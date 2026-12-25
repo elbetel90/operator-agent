@@ -110,6 +110,8 @@ class Practice:
         return self._yes("calendar_book_call", booking_id=f"b-{slot}", slot=slot) if slot in ("p-d1-1000", "p-d3-1000") else self._no("slot_unavailable")
 
     def crm_upsert_lead(self, stage, **a):
+        if stage == "pilot_ordered":  # as seen on 25 December: only the order itself moves it there
+            return {"ok": True, "data": {"status": "error", "replayed": False, "response": {"error": "invalid_stage_transition", "detail": "pilot_ordered requires submit_delivery_order"}, "tool": "crm_upsert_lead"}, "error": None, "grade": None}
         return self._yes("crm_upsert_lead", stage=stage) if stage in STAGES and a["reason"] else self._no("invalid_args")
 
     def teamchat_request_approval(self, **a):

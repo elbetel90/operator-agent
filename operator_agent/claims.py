@@ -119,15 +119,21 @@ _ENGLISH = frozenset("the and to of is are we you your it its that this for with
                      "than need until while yes".split())
 
 
-def other_language(text: str) -> str | None:
-    """The first part that is not English. The checks here know only English, so they would find nothing wrong with it."""
+def other_language(text: str, ours: str = "") -> str | None:
+    """The first part that is not English. The checks here know only English, so they would find nothing wrong with it.
+    `ours` is what our entries say, in English: a sentence made mostly of its words is one we know."""
+    own = set(re.findall(r"[^\W\d_]+", ours.lower()))
+
+    def from_ours(t: str) -> bool:
+        found = re.findall(r"[^\W\d_]+", t.lower())
+        return bool(own) and sum(w in own for w in found) >= 0.7 * len(found)
     def known(t: str) -> tuple[int, int]:
         found = re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", t.lower().replace("\u2019", "'"))
         return len(found), sum(w in _ENGLISH for w in found)
     many, hits = known(text)
-    if many >= 4 and hits < many * 0.1:
+    if many >= 4 and hits < many * 0.1 and not from_ours(text):
         return text.strip()
-    return next((s for s in sentences(text) if (n := known(s))[0] >= 6 and not n[1]), None)
+    return next((s for s in sentences(text) if (n := known(s))[0] >= 6 and not n[1] and not from_ours(s)), None)
 
 
 _PROMISE = re.compile(r"\b(?:I(?:'ll| will)|we(?:'ll| will)|(?:I|we) promise|you(?:'ll| will) (?:have|get|receive))\b", re.I)
@@ -144,10 +150,13 @@ def same_thing(a: str, b: str, enough: float = 0.6) -> bool:
 _REFRAINS = re.compile(r"\b(?:I|we)(?:'ll| will) (?:not|never) (?!.*\b(?:pric|charg|cost|rais|increas|fee))", re.I)  # "I will not guess"
 
 
+_ON_THEIR_WORD = re.compile(r"\b(?:tell me|let me know|say so|write to me)\b[^.!?]{0,30}\band (?:I|we)(?:'ll| will) (?:(?:change|move|cancel|rebook|correct|adjust) (?:it|that|them|either|the (?:call|time|order|booking))|do (?:so|it|that))\b", re.I)  # an offer, with nothing to do until they answer
+
+
 def promises(text: str, kept: list[tuple[str, datetime]] | None = None) -> list[str]:
     """`kept` holds the promises already recorded for this person, with their dates. To name one again is not a new promise."""
     def new(s: str) -> bool:
-        rest = _REFRAINS.sub(" ", s)
+        rest = _ON_THEIR_WORD.sub(" ", _REFRAINS.sub(" ", s))
         return bool(_PROMISE.search(rest)) and not any(_same_day(s, due) and (_AGAIN.search(s) or (words(s) & words(what)) - {"send", "give", "write", "come"}) for what, due in kept or [])
     return [s for s in sentences(text) if new(s) and not s.endswith("?")]
 
@@ -228,8 +237,10 @@ def poses_as_owner(text: str, owner: dict[str, Any]) -> bool:
 
 
 def sign(text: str, owner: dict[str, Any] | None) -> str:
-    if not owner or owner["voice"]["signature"] in text:
+    if not owner:
         return text
+    if (ours := owner["voice"]["signature"]) in text:
+        return text.replace(f"{ours}.", ours) if ours.endswith(".") else text
     return f"{text.rstrip()}\n\n{owner['voice']['signature']}"
 
 

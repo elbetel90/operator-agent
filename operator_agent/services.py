@@ -13,6 +13,8 @@ from typing import Any, Protocol
 class ServiceError(Exception):
     """The call failed or timed out, so it is unknown whether it happened. Ask with `find` before sending again."""
 
+    answered = False  # True: the service is there and had a problem with this one call
+
 
 class Taken(Exception):
     """The service answered, and the answer is no: a slot is gone, an order is incomplete. Trying again cannot help."""

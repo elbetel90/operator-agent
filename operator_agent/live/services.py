@@ -45,13 +45,15 @@ class World:
         if not error and state is not None and state not in self.answers.get("fine", [state]):
             error = state
         if wrong or error:
-            code = error.get("code") if isinstance(error, dict) else error if isinstance(error, str) else None
+            code = pick(body, self.answers.get("code")) or (error.get("code") if isinstance(error, dict) else error if isinstance(error, str) else None)
             status = body.get("status") if isinstance(body, dict) else None
             said = f"{op['tool']}: {scrub(str(code or 'error'))[:60]}"
-            logger.warning("%s: %s", said, scrub(json.dumps(error if error else body))[:400])
+            logger.warning("%s: %s", said, scrub(json.dumps(body if error == state else error or body))[:400])
             if code in (*op.get("refused", ()), *self.answers.get("refused", ())) or isinstance(status, int) and 400 <= status < 500 and status not in UNSURE:
                 raise Taken(said)
-            raise ServiceError(said)
+            failed = ServiceError(said)
+            failed.answered = True
+            raise failed
         if any(pick(body, path) == value for path, value in op.get("refused_when", {}).items()):
             raise Taken(f"{op['tool']}: refused")
         return body

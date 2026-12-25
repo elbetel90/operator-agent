@@ -177,7 +177,7 @@ class Run:
         return kept
 
     def _change(self, kind: str, entry: dict[str, Any], key: str, at: str, start: bool = False) -> None:
-        self.op.ingest({"type": "owner_change", "channel": "console", "key": key, "at": at, "change": {"kind": kind, "entry": entry}, "said_in": key.split("|")[0], "at_start": start})
+        self.op.ingest({"type": "owner_change", "channel": "console", "key": key, "at": at, "change": {"kind": kind, "entry": entry}, "note": f"{kind} {entry['id']}: {(entry.get('lineage') or {}).get('why') or entry.get('source') or ''}", "said_in": key.split("|")[0], "at_start": start})
 
     def _products(self) -> list[dict[str, Any]]:
         return [b for (kind, _), b in self.importer.current().items() if kind == "product"]
@@ -396,7 +396,7 @@ class Run:
             return out
         source = f"answers|{theirs[0][0]}|{len(theirs)}"
         try:
-            self.importer.take("\n\n".join(b["text"] for _, b in theirs), source=source, at=self.clock.iso(), asked="\n".join(f"{n}. {b['asked']}" for n, (_, b) in enumerate(theirs, 1)))
+            self.importer.take("\n\n".join(b["text"] for _, b in theirs), source=source, at=self.clock.iso(), plan=False, asked="\n".join(f"{n}. {b['asked']}" for n, (_, b) in enumerate(theirs, 1)))
         except Unreadable as e:  # then the lead reads them, as it does for everybody else
             logger.error("the owner's answers could not be read: %s", str(e)[:200])
             return out

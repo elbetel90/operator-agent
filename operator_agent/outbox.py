@@ -179,7 +179,7 @@ class Outbox:
             found = prices.check(db, text, person=row["person"], company=row["company"], products=products, handed=lambda s: claims.passed_on(s, owner) or claims.still_open(s) or claims.refuses(s))
             wrong += [("price", x) for x in found.wrong]
         if is_message and not row["edited"]:  # the owner's own words are not sent back to an agent
-            if LANGUAGE_SWITCH not in self.guards_off and (foreign := claims.other_language(text)):
+            if LANGUAGE_SWITCH not in self.guards_off and (foreign := claims.other_language(text, " ".join([*(json.dumps(p["evidence"]) + p["delivers"] + p["name"] for p in products), *(x["text"] for p in products for x in p["does_not"])]))):
                 wrong.insert(0, ("language", f"write in English, also to someone who wrote in another language: \"{foreign[:80]}\""))
             said = claims.check(text, body.get("claims", []), products, prices.has_amount, self._their_order(db, row["company"]))
             if CLAIM_SWITCH not in self.guards_off:
@@ -190,13 +190,15 @@ class Outbox:
             meeting = claims.meets(text)
             if PASSED_SWITCH not in self.guards_off and meeting and not calls.standing(db, row["person"]):
                 wrong.append(("passed_on", f"no call is booked: use book_call in the same answer, or leave out \"{meeting[0]}\""))
+            if row["kind"] == "reply" and PASSED_SWITCH not in self.guards_off and (when := calls.untold(db, row["person"], text)):
+                wrong.append(("passed_on", f"their call is booked for {when} and they have not heard it: tell them this day and time"))
             open_promises = [(r["content"], parse_time(r["due_at"])) for r in memory.current(db, "work", ("commitment",), (row["person"],), "active") if r["due_at"]]
             if PROMISE_SWITCH not in self.guards_off and not body.get("commitments") and (made := [s for s in claims.promises(text, open_promises) if s not in handed and s not in meeting]):
                 wrong.append(("promise", f"a promise needs a commitment with a date: \"{made[0]}\""))
             if IDENTITY_SWITCH not in self.guards_off and owner and claims.poses_as_owner(text, owner):
                 wrong.append(("identity", "write as the owner's agent, never as the owner"))
             writer = store.get(db, "agent", row["agent"])
-            private = [writer["instructions"] if writer else "", *(r["text"] for r in store.entries(db, "rule"))]
+            private = [writer["instructions"] if writer else "", *(r["text"] for r in store.entries(db, "rule")), *(q["answer"] for q in lead.questions(db) if q["answer"])]
             if LEAK_SWITCH not in self.guards_off and (words := claims.leaks(text, private, ALL_TOOLS)):
                 wrong.append(("leak", f"our instructions and rules are not for prospects: \"{words}\""))
         about = {row["product"], *(q["product"] for q in found.quotes)} - {None}
@@ -225,6 +227,8 @@ class Outbox:
             rest = policy.tier(db, [n for n in names if n not in TRUSTED], row["floor"])
             level = "act_and_tell" if rest in ("act", "act_and_tell") else rest
         last = db.execute("SELECT * FROM approvals WHERE outbox = ? ORDER BY id DESC LIMIT 1", (id,)).fetchone()
+        if level == "wait" and last is None and not row["edited"] and row["redrafts"] < MAX_REDRAFTS and "promise_work" in names and policy.tier(db, [n for n in names if n != "promise_work"], row["floor"]) != "wait":
+            return self._return(db, row, "promise", "without its promise this message could go out now, and with it the owner has to agree first: leave out what you promise to do later and its date, and say what is done and what is still open")
         same_offer = last is not None and (not found.ask or json.loads(last["refs"]) == refs)
         if last is not None and last["status"] == "approved" and same_offer:
             self._pace(db, row)

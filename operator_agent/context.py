@@ -144,6 +144,8 @@ def _prospect_card(s: Scope) -> list[Item]:
     row = s.db.execute("SELECT * FROM pipeline WHERE person = ?", (s.person,)).fetchone()
     if row:
         out.append(Item(f"{s.person}: stage {row['stage']}, product {row['product']}", f"pipeline:{s.person}"))
+    if slot := calls.slot_of(s.db, s.person):
+        out.append(Item(f"Their call is booked for {calls.say(slot)}.", f"call:{s.person}"))
     decided, told = research.decision(s.db, s.company), calls.answers(s.db, s.person, s.company)
     signs = {f["id"]: f["text"] for p in s.products if decided and p["id"] == decided["product"] for f in p["fit_signs"]} | {"decides": "This person decides."}
     if told:

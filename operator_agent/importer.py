@@ -198,7 +198,7 @@ class Importer:
 
     # Reading
 
-    def take(self, text: str, *, source: str, at: str, client: str = "", start: bool = False, asked: str = "") -> int:
+    def take(self, text: str, *, source: str, at: str, client: str = "", start: bool = False, asked: str = "", plan: bool = True) -> int:
         """Read the text once, keep what was read, then put it in. Doing it again after a crash gives the same entries."""
         name = f"read|{source}"
         with self.database.read() as db:
@@ -213,7 +213,8 @@ class Importer:
         else:
             entries = json.loads(row["body"])["entries"]
         for e in entries:
-            self.ingest({"type": "owner_change", "channel": "console", "key": f"{source}|{e['kind']}:{e['entry']['id']}", "at": at, "change": {"kind": e["kind"], "entry": e["entry"]}, "quotes": e["quotes"], "said_in": source, "at_start": start})
+            self.ingest({"type": "owner_change", "channel": "console", "key": f"{source}|{e['kind']}:{e['entry']['id']}", "at": at, "change": {"kind": e["kind"], "entry": e["entry"]}, "quotes": e["quotes"], "said_in": source, "at_start": start or not plan,
+                         "note": f"{e['kind']} {e['entry']['id']}: {(e['entry'].get('lineage') or {}).get('why') or e['entry'].get('source') or ''}"})
             with self.database.write() as db:
                 db.executemany("INSERT INTO stated (kind, id, path, at) VALUES (?,?,?,?) ON CONFLICT (kind, id, path) DO UPDATE SET at = MAX(at, excluded.at)", [(e["kind"], e["entry"]["id"], p, at) for p in e["paths"]])
         return len(entries)
@@ -233,21 +234,31 @@ class Importer:
         if asked:  # our own words: they give the answer its meaning, and nothing may be quoted from them
             prompt += f"\n\n<our_questions note=\"the owner_text answers these, in this order; quote only the owner_text\">\n{asked}\n</our_questions>"
         usage = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "model": None}
-        result, answered = None, False
+        result, last, mended = None, None, []
         for turn in range(TURNS):
             answer = self.model.complete(tier=TIER, system=_SYSTEM, prompt=prompt)
             usage = {"calls": usage["calls"] + 1, "tokens_in": usage["tokens_in"] + answer.tokens_in, "tokens_out": usage["tokens_out"] + answer.tokens_out, "cost_usd": usage["cost_usd"] + answer.cost_usd, "model": answer.model}
             body, wrong = self._parse(answer.text)
             if body is not None:
-                answered = True
+                last = body = self._joined(last, body)
                 result = self._build(body, text, at, base, fresh, start)
                 wrong = "\n".join(result["refused"])
             if not wrong:
                 break
-            prompt += f"\n\nYour last answer was refused in part:\n{wrong}\nSend the whole JSON object again. Leave out what the text does not support."
-        if not answered:
+            mended.append(wrong)
+            prompt += (f"\n\nYour last answer was refused:\n{wrong}\nSend the whole JSON object again." if last is None else
+                       f"\n\nThis part of your answer was refused:\n{wrong}\nEverything else is kept. Send one JSON object with only the changes that were refused, corrected, each one whole. Leave out what the text does not support.")
+        if last is None:
             raise Unreadable(f"the owner's text could not be read: {wrong}")
-        return {**result, "usage": usage}
+        return {**result, "usage": {**usage, **({"mended": mended} if mended else {})}}
+
+    @staticmethod
+    def _joined(last: dict[str, Any] | None, body: dict[str, Any]) -> dict[str, Any]:
+        """A correction holds only what was refused; the same entry in both is taken from the correction."""
+        if last is None:
+            return body
+        new = {(c["kind"], c["id"]) for c in body["changes"]}
+        return {**last, **{k: v for k, v in body.items() if v}, "changes": [c for c in last["changes"] if (c["kind"], c["id"]) not in new] + body["changes"]}
 
     def _prompt(self, text: str, base: dict[tuple[str, str], dict[str, Any]], fresh: bool) -> str:
         shown = {k: [] for k in ORDER}

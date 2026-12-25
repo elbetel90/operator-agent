@@ -68,8 +68,26 @@ def _names_slot(text: str, t: datetime) -> bool:
     return bool(re.search(day, text, re.I) and re.search(hour, text, re.I))
 
 
-_WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|have|jump on|ready for)\b[^.?!]*\b(?:call|meeting|demo)\b", re.I)
+_WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|have an?|jump on|ready for)\b[^.?!]*\b(?:call|meeting|demo)\b", re.I)
 _NO = re.compile(r"\b(?:not|no|never|don't|cannot|can't|won't|if|unless|before)\b|\?", re.I)
+
+
+_POLITE = re.compile(r"\b(?:can|could|shall|may) (?:we|you|I)\b", re.I)
+_A_TIME = re.compile(r"\d(?::\d\d|\s?(?:am|pm)\b)|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:today|tomorrow|tonight|next|this) ?(?:morning|afternoon|evening|week)?\b|\d{4}-\d\d-\d\d", re.I)
+
+
+def _asks_for_a_call(words: str) -> bool:
+    said_no = _NO.sub(lambda m: "" if m[0] == "?" and _POLITE.search(words) else m[0], words)
+    return bool(_WANTS_CALL.search(words)) and not _NO.search(said_no)
+
+
+def owed(db: sqlite3.Connection, person: str | None, company: str | None, now: datetime) -> str | None:
+    """The slot to book now: they asked for a call, named no time, and the owner lets us take the first free one."""
+    if not first_words(db, "book_first_free") or db.execute(f"SELECT 1 FROM outbox WHERE kind = 'call' AND company = ? AND status IN {LIVE}", (company,)).fetchone():
+        return None
+    said_now = [s for t in unanswered(db, person) for s in re.split(r"(?<=[.!?])\s+|\n+", t)]
+    open_ = free(db, now)
+    return open_[0] if open_ and any(_asks_for_a_call(s) and not _A_TIME.search(s) for s in said_now) else None
 
 
 def first_words(db: sqlite3.Connection, name: str) -> bool:
@@ -83,6 +101,20 @@ def standing(db: sqlite3.Connection, person: str | None) -> str | None:
     return row["status"] if row else None
 
 
+def slot_of(db: sqlite3.Connection, person: str | None) -> str | None:
+    """The time of their call, while it stands."""
+    row = db.execute(f"SELECT body FROM outbox WHERE kind = 'call' AND person = ? AND status IN {LIVE} ORDER BY id DESC LIMIT 1", (person,)).fetchone()
+    return json.loads(row["body"])["slot"] if row else None
+
+
+def untold(db: sqlite3.Connection, person: str | None, text: str) -> str | None:
+    """The time of a call that nobody has named to them yet, and that this text leaves out."""
+    slot = slot_of(db, person)
+    if slot is None or any(_names_slot(t, parse_time(slot)) for t in [text, *(r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ?", (person,)))]):
+        return None
+    return say(slot)
+
+
 def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, company: str | None, now: datetime) -> str | None:
     """A call is booked only for a free time that both sides have named and the person agreed to."""
     if not person:
@@ -94,7 +126,7 @@ def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, co
         return f"{args['slot']} is not one of the free slots"
     if not said(db, person, args["their_words"]):
         return "their_words must be copied from the message you are answering"
-    if first_words(db, "book_first_free") and _iso(slot) == free(db, now)[0] and _WANTS_CALL.search(args["their_words"]) and not _NO.search(args["their_words"]):
+    if first_words(db, "book_first_free") and _iso(slot) == free(db, now)[0] and _asks_for_a_call(args["their_words"]):
         return None  # they asked for a call and named no time
     if not any(_names_slot(r["text"], slot) for r in db.execute("SELECT text FROM messages WHERE person = ?", (person,))):
         return "this time was never named in the conversation: offer it first and book it once they agree"

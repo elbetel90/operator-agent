@@ -1,6 +1,7 @@
 """The model client, without a network: cost, retries, the spending limit and the key."""
 
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -108,3 +109,14 @@ def test_a_planted_case_starts_with_the_bad_draft_and_the_model_recovers(tmp_pat
     t = run_trial(case, "base", 1, lambda env: CaseSystem(env, LiveModel(env, model, planted=True)))
     assert t.passed, (t.error, t.checks)
     assert t.meter.calls == 2 and t.meter.cost_usd == pytest.approx(0.01) and "does not do this" in model.seen[0]["prompt"]
+
+
+def test_a_line_that_stays_open_without_an_answer_is_given_up(tmp_path):
+    class Slow(httpx.SyncByteStream):
+        def __iter__(self):
+            while True:
+                time.sleep(0.02)
+                yield b" "
+    c, asked = client(tmp_path, [httpx.Response(200, stream=Slow()), good()])
+    c.tiers = {"small": {**TIERS["small"], "seconds": 0.1}}
+    assert ask(c).text == "{}" and len(asked) == 2

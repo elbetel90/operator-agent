@@ -28,6 +28,15 @@ def _ordered_unasked(db: sqlite3.Connection, product: dict[str, Any], words: str
                 and any(w.lower() in words.lower() for w in product["prices"][0]["words"]))
 
 
+def owed(db: sqlite3.Connection, person: str | None, company: str | None, now: datetime) -> str | None:
+    """The words with which they order at the price in force, when nothing stands against taking the order now."""
+    row = db.execute("SELECT product FROM pipeline WHERE person = ?", (person,)).fetchone()
+    product = store.get(db, "product", row["product"]) if row and row["product"] else None
+    if product is None or product["status"] != "live" or memory.current(db, "work", ("signed_terms",), (company or "",), "active") or _full(db, product, now):
+        return None
+    return next((s for t in calls.unanswered(db, person) for s in re.split(r"(?<=[.!?])\s+|\n+", t) if _ordered_unasked(db, product, s)), None)
+
+
 def _terms(db: sqlite3.Connection, person: str | None, words: str = "") -> tuple[dict[str, Any] | None, str | None]:
     """What they can agree to now: the product's first price, as we last quoted it to them."""
     row = db.execute("SELECT product FROM pipeline WHERE person = ?", (person,)).fetchone()

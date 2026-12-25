@@ -14,7 +14,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from . import actions, calls, context, control, events, leases, memory, policy, prices, signals, traces
+from . import actions, calls, context, control, events, leases, memory, pilots, policy, prices, signals, traces
 from .clock import VirtualClock
 from .db import Database
 from .model import Model, ModelError, estimate_tokens
@@ -193,7 +193,7 @@ class Executor:
             if problem:
                 prompt += f"\n\nYour last answer was refused: {problem}. Send the JSON object again."
                 continue
-            if (bad := _bad_args(output) or self._against_records(output, row)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
+            if (bad := _bad_args(output) or self._against_records(output, row) or self._left_out(agent, output, row)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
                 prompt += f"\n\nYour last answer was refused: {bad}. Send the whole JSON object again."
                 continue
             new = [s for s in output.get("read_skills", []) if s in agent["skills"] and s not in read]
@@ -208,6 +208,19 @@ class Executor:
     def _against_records(self, output: dict[str, Any], row: sqlite3.Row) -> str | None:
         with self.database.read() as db:
             return next((f"{a['tool']}: {why}" for a in output["actions"] if a["tool"] in TOOLS and (why := self._problem(db, a, row, output))), None)
+
+    def _left_out(self, agent: dict[str, Any], output: dict[str, Any], row: sqlite3.Row) -> str | None:
+        """What they plainly asked for, the owner lets us do at once, and the answer forgot."""
+        done, may = {a["tool"] for a in output["actions"]}, {t["name"] for t in agent["tools"]}
+        if row["type"] != "reply" or output.get("read_skills") or done & set(actions.FIRST):
+            return None
+        out = []
+        with self.database.read() as db:
+            if "book_call" in may - done and (slot := calls.owed(db, row["person"], row["company"], self.clock.now())):
+                out.append(f"they asked for a call and named no time: use book_call with slot {slot}, which is {calls.say(slot)}, and tell them that time")
+            if "agree_pilot" in may - done and (words := pilots.owed(db, row["person"], row["company"], self.clock.now())):
+                out.append(f"they placed an order: use agree_pilot with their_words {json.dumps(words)}, and name the price")
+        return "; ".join(out) or None
 
     def _problem(self, db: sqlite3.Connection, action: dict[str, Any], row: sqlite3.Row, output: dict[str, Any]) -> str | None:
         if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):

@@ -1,9 +1,9 @@
 # Which model each tier in the agent entries uses. Prices are USD per million tokens, read from
 # https://openrouter.ai/api/v1/models on 23 Dec 2026; they only size the reservation made before a call.
-# What a call really cost comes back with its answer.
+# `seconds` is how long one call may take before it is made again. What a call really cost comes back with its answer.
 tiers:
-  small: {model: anthropic/claude-haiku-5.5, usd_in: 0.10, usd_out: 0.50, effort: low, max_tokens: 3000}
-  mid: {model: anthropic/claude-sonnet-5.6, usd_in: 2.00, usd_out: 10.00, effort: low, max_tokens: 3000}
-  reader: {model: anthropic/claude-sonnet-5.6, usd_in: 2.00, usd_out: 10.00, effort: low, max_tokens: 12000}  # reads the owner's brief
+  small: {model: anthropic/claude-haiku-5.5, usd_in: 0.10, usd_out: 0.50, effort: low, max_tokens: 3000, seconds: 30}
+  mid: {model: anthropic/claude-sonnet-5.6, usd_in: 2.00, usd_out: 10.00, effort: low, max_tokens: 3000, seconds: 60}
+  reader: {model: anthropic/claude-sonnet-5.6, usd_in: 2.00, usd_out: 10.00, effort: low, max_tokens: 12000, seconds: 120}  # reads the owner's brief
 eval_limit_usd: 10.00  # all live eval runs together, counted in .local/spend.sqlite
 live_limit_usd: 2.00   # all runs in Sim Hours together, counted in .local/live-spend.sqlite; 0 means that no live run may call a model yet

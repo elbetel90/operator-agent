@@ -33,7 +33,8 @@ door:               # where start_session holds the address and the pass; the fi
 answers:            # how the market says that something went wrong
   state: data.status
   fine: [ok]
-  refused: [persona_unknown, invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation]
+  code: data.response.error   # which problem it was
+  refused: [invalid_stage_transition, persona_unknown, invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation]
 
 clock: local        # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
 
@@ -62,7 +63,7 @@ pages:              # what the owner wrote down: read at the start and after eac
   evidence: {page: evidence-catalogue, line: '^\s*-\s*(?P<id>[a-z0-9][a-z0-9-]*):\s*(?P<claim>.+)$', limits: '\s*NOTE:\s*(.+)$', never: '(?m)^DO NOT claim (.+)$'}
 
 order_fields:       # what an order needs here on top of our own fields; the agent fills it from the conversation
-  start_week: the week they want to start, in their words
+  start_week: the week they want to start, written like week-2
 
 operations:
   directory.list:
@@ -113,7 +114,7 @@ operations:
     args: {lead_id: $their_company, stage: $stage, reason: $reason, idempotency_key: $key}
     most: {reason: 2000}
     per: company
-    only: {stage: [qualified, contacted, in_conversation, dormant, pilot_agreed, call_booked, pilot_ordered, opted_out, declined, unfit, handed_to_owner]}
+    only: {stage: [qualified, contacted, in_conversation, dormant, pilot_agreed, call_booked, opted_out, declined, unfit, handed_to_owner]}   # pilot_ordered: the order itself moves it there
     values: {stage: {found: new, referred: new, in_conversation: qualified, dormant: contacted, pilot_agreed: proposal_sent, unfit: declined}}
     rank: [new, opted_out, declined, contacted, qualified, proposal_sent, handed_to_owner, call_booked, pilot_ordered]
     reasons:
@@ -172,6 +173,7 @@ events:
       - {tool: crm_apply_owner_policy, args: {min_price_cents: $amount_minor, min_free_company_size: $min_size, idempotency_key: $key}}
   inbox: {type: reply, known_only: true, fields: {text: [text, body, payload.body, payload.text], their_person: [from_person, person_id, from, author, sender]}, take: {their_person: "^(?:person:)?(.+)$"}}
   approval.decided: {type: owner_decision, fields: {their_approval: data.approval_id, decision: data.decision, why: data.note}, values: {decision: {approved: approve, rejected: refuse}}}
+  delivery.updated: {type: order_update, fields: {order: data.order_id, state: data.stage}}
   tick: {type: ignore}
 # their kind: {type: ours, fields: {ours: path in the payload}, values: {...}, set: {ours: constant}}
 #   type reply:           address (or `their_person`), text, subject, their_company

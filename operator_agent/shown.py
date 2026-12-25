@@ -41,13 +41,16 @@ def _records(db: sqlite3.Connection) -> list[tuple[str, str, dict[str, Any]]]:
 
 
 def show(database: Database, clock: VirtualClock, services: Services, guards_off: frozenset[str]) -> int:
-    """Show every record that changed since it was last shown. A service that is down gets them next time."""
+    """Show every record that changed since it was last shown. A service that is down gets them next time.
+
+    A record they have a problem with waits alone: a stop or a hand-off behind it must still get through.
+    """
     with database.read() as db:
         if control.stopped(db, guards_off):
             return 0
         seen = {(r["place"], r["id"]): r["digest"] for r in db.execute("SELECT * FROM shown")}
         records = _records(db)
-    done, down = [], set()
+    done, down, held = [], set(), set()
     for place, id, body in records:
         digest, service = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest(), getattr(services, place)
         if service is None or place in down or seen.get((place, id)) == digest:
@@ -55,11 +58,11 @@ def show(database: Database, clock: VirtualClock, services: Services, guards_off
         try:
             service.put(id, body)
             done.append((place, id, digest))
-        except ServiceError:
-            down.add(place)
-    if done or down:
+        except ServiceError as e:
+            (held if e.answered else down).add(place)
+    if done or down or held:
         with database.write() as db:
             db.executemany("INSERT INTO shown (place, id, digest) VALUES (?,?,?) ON CONFLICT (place, id) DO UPDATE SET digest = excluded.digest", done)
-            if down:
-                traces.write(db, clock.now(), outcome="not_shown", places=sorted(down))
+            if down or held:
+                traces.write(db, clock.now(), outcome="not_shown", places=sorted(down | held))
     return len(done)

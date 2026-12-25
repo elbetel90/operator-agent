@@ -171,3 +171,19 @@ def test_an_open_request_is_told_apart_from_a_grant(text, still):
 ])
 def test_a_plain_no_to_a_reduction_offers_nothing(text, no):
     assert claims.refuses(text) is no
+
+
+def test_an_offer_to_change_something_on_their_word_is_no_promise():
+    assert not claims.promises("If that time does not suit you, tell me and I will change it.")
+    assert claims.promises("Tell me your size and I will send the report.") and claims.promises("I will change it tomorrow.")
+
+
+def test_a_sentence_in_the_words_of_our_entries_is_english():
+    ours = "Verified Change Delivery. SOC 2 Type I report (cloud multi-tenant SaaS)"
+    assert not claims.other_language("Verified Change Delivery runs as a cloud multi-tenant SaaS.", ours)
+    assert claims.other_language("Verified Change Delivery entrega todos los cambios verificados cada semana.", ours)
+
+
+def test_a_signature_that_ends_in_a_dot_gets_no_second_one():
+    owner = {"name": "X Inc.", "voice": {"signature": "Operator agent for X Inc."}}
+    assert claims.sign("Hi.\n\nOperator agent for X Inc..", owner) == "Hi.\n\nOperator agent for X Inc."

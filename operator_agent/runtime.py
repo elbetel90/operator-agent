@@ -32,6 +32,11 @@ class NoHooks:
         pass
 
 
+def _said(entry: dict[str, Any]) -> str:
+    """The owner's words behind a change, as its entry keeps them."""
+    return str((entry.get("lineage") or {}).get("why") or entry.get("source") or "")
+
+
 class Operator:
     def __init__(self, database: Database, model: Model, clock: VirtualClock, services: Services, *,
                  hooks: Any = None, guards_off: frozenset[str] = frozenset(),
@@ -183,8 +188,8 @@ class Operator:
             db.execute("UPDATE events SET status = 'done', handler = 'code' WHERE seq = ?", (seq,))
         if result.ok:
             self.outbox.recheck(db)
-            if lead.running(db):  # a change may bring rules that nobody has written down
-                events.ingest(db, {"type": "discovery_due", "key": f"discovery_due|{seq}", "note": f"The owner changed {result.kind} {result.id}."}, self.clock.iso())
+            if lead.running(db) and not event.get("at_start"):  # a change may bring rules that nobody has written down
+                events.ingest(db, {"type": "discovery_due", "key": f"discovery_due|{seq}", "note": f"The owner changed {result.kind} {result.id}. {_said(change['entry'])}".strip()}, self.clock.iso())
             live = [p for p in store.entries(db, "product") if p["status"] == "live"]
             if change["kind"] == "product" and (old := prices.holding_old_quotes(db, live)):
                 traces.write(db, self.clock.now(), outcome="old_quotes", event=seq, people=old, tell=True)

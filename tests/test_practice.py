@@ -1,6 +1,7 @@
 """The practice run of the market, played offline with the connection file we ship."""
 
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -13,6 +14,8 @@ from operator_agent.live import mapping
 from operator_agent.live.runs import folder, halt
 from operator_agent.live.worker import Worker
 from operator_agent.mcp import McpClient
+from operator_agent.services import ServiceError
+from operator_agent.shown import show
 
 YES = ("p1-yes", "mail.received", {"body": "I agree to the pilot at that price. Friday 25 December at 10:00 works.", "lead_id": "p1", "subject": "Yes", "from_person": "p1_cto"}, "2026-12-24T03:00:00Z")
 
@@ -68,7 +71,8 @@ def strict():
 
 
 def stages(world):
-    return {a["lead_id"]: a["stage"] for a in world.did("crm_upsert_lead")}
+    """What the board shows: a call they refuse changes nothing, and an order moves the lead by itself."""
+    return {a["lead_id"]: a["stage"] for a in world.did("crm_upsert_lead") if a["stage"] != "pilot_ordered"} | {a["lead_id"]: "pilot_ordered" for a in world.did("crm_submit_delivery_order")}
 
 
 def test_the_map_we_ship_fits_the_markets_tools():
@@ -220,3 +224,89 @@ def test_a_changed_page_is_read_again_and_an_old_one_does_not_bring_the_old_pric
     live.give(EVENTS[4])
     assert [e["id"] for e in live.product()["evidence"]][-1] == "ev-sla-995" and live.product()["prices"][0]["amount"] == 4500
     assert [p for t, _, p in live.model.prompts if t == "reader" and "ev-sla-995" in p and EVENTS[4][2]["new_rule"] in p]
+
+
+FORGETS = {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": "Thank you, Owen. Does week-2 suit you?", "claims": []}}]}
+
+
+def test_an_answer_that_forgets_the_call_and_the_order_is_sent_back(tmp_path):
+    live, asked = Live(tmp_path), []
+    old = live.model._answer
+    live.model._answer = lambda tier, system, prompt: (asked.append(prompt), FORGETS)[1] if "- draft_reply:" in system else old(tier, system, prompt)
+    live.give(EVENTS[0])
+    assert "use book_call with slot 2026-12-23T10:00:00Z" in asked[1] and "use agree_pilot" in asked[1]
+
+
+def test_a_promise_nobody_needs_does_not_keep_a_reply_waiting(tmp_path):
+    live = Live(tmp_path)
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        if "- draft_reply:" not in system:
+            return old(tier, system, prompt)
+        promise = "leave out what you promise" not in prompt
+        return {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": "Hello Owen. I will send you a plan by 24 December." if promise else "Hello Owen. The plan is still open.", "claims": [],
+                **({"commitments": [{"what": "Send a plan", "due": "2026-12-24T10:00:00Z"}]} if promise else {})}}]}
+    live.model._answer = answer
+    live.give(EVENTS[3])
+    assert ["still open" in m["payload"]["body"] for m in live.world.did("world_channel_send")] == [True] and not live.world.did("teamchat_request_approval")
+
+
+def test_what_the_owners_people_answered_is_shown_where_it_decides(tmp_path):
+    live = Live(tmp_path)
+    live.give(EVENTS[0], YES)
+    shown = [p for _, s, p in live.model.prompts if "- submit_order:" in s and "pilot_agreed" in p]
+    assert shown and all(live.world.answer in p.split("<answers")[1] for p in shown)
+
+
+def test_a_booked_call_is_always_told_to_them(tmp_path):
+    live, asked, words = Live(tmp_path), [], EVENTS[0][2]["body"]
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        if "- draft_reply:" not in system:
+            return old(tier, system, prompt)
+        asked.append(prompt)
+        first = [] if "Their call is booked for" in prompt else [{"tool": "book_call", "args": {"slot": "2026-12-23T10:00:00Z", "their_words": words}},
+                                                                 {"tool": "agree_pilot", "args": {"scope": "The pilot for week-2.", "their_words": words}}]
+        time = "Your call is booked for Wednesday 23 December at 10:00 UTC." if "they have not heard it" in prompt else "Your call is not booked yet."
+        return {"reason": "r", "actions": [*first, {"tool": "draft_reply", "args": {"text": f"Hello Owen. The pilot costs 4,000 USD. {time}", "claims": []}}]}
+    live.model._answer = answer
+    live.give(EVENTS[0])
+    assert "Their call is booked for Wednesday 23 December 2026 at 10:00 UTC" in asked[-1]
+    assert ["23 December at 10:00" in m["payload"]["body"] for m in live.world.did("world_channel_send")] == [True]
+
+
+@pytest.mark.parametrize("answered, through", [(True, {"p2/p2-ops": "opted_out", "p3/p3-sec": "handed_to_owner"}), (False, {})])
+def test_one_line_the_board_has_a_problem_with_never_holds_back_a_stop_or_a_hand_off(tmp_path, answered, through):
+    live, got = Live(tmp_path), {}
+    live.give(*EVENTS)
+    op = live.worker.run.op
+    with op.database.write() as db:
+        db.execute("DELETE FROM shown")
+
+    class Board:
+        def put(self, id, body):
+            if id == "p1/p1-cto":
+                e = ServiceError("no")
+                e.answered = answered
+                raise e
+            got[id] = body["stage"]
+
+    show(op.database, op.clock, replace(op.services, pipeline=Board()), frozenset())
+    assert got == through  # a service that is down is not asked again for each record
+
+
+def test_the_order_moves_the_lead_and_we_do_not_try_to(tmp_path):
+    live = Live(tmp_path)
+    live.give(EVENTS[0], YES)
+    assert live.world.did("crm_submit_delivery_order")
+    assert "pilot_ordered" not in [a["stage"] for n, a in live.world.calls if n == "crm_upsert_lead"]
+
+
+def test_what_the_market_says_about_an_order_reaches_our_records(tmp_path):
+    live = Live(tmp_path)
+    live.give(EVENTS[0], YES)
+    order = live.world.did("crm_submit_delivery_order")[0]["order_id"]
+    live.give(("dl-1", "delivery.updated", {"type": "delivery.updated", "data": {"stage": "live", "lead_id": "p1", "order_id": order, "start_week": "week-2"}}, "2026-12-24T05:00:00Z"))
+    assert any("live" in r["content"] for r in live.rows("SELECT content FROM memory WHERE kind = 'order_status'"))
