@@ -124,7 +124,8 @@ def _set(entry: dict[str, Any], path: str, value: Any) -> str | None:
             elif last:
                 if not isinstance(value, dict):
                     return f"{path}: an item of a list is given whole, as an object"
-                at.append(value) if i is None else at.__setitem__(i, value)
+                named = value if any(k in value for k in NAMED_BY) else {"id": part, **value}
+                at.append(named) if i is None else at.__setitem__(i, named)
             elif i is None:
                 return f"{path}: there is no {part!r}, so give the new item whole"
             else:
@@ -337,6 +338,9 @@ class Importer:
             paths = [p for p in c["set"] if stated.get((*key, p), "") <= at]  # what the owner said later stands
             if not paths:
                 continue
+            for field in {p.split(".")[0] for p in paths if "." in p}:  # the first item of a list that the new entry does not have yet
+                if _FIELDS[c["kind"]].get(field, {}).get("type") == "array":
+                    entry.setdefault(field, [])
             if wrong := next((w for p in paths if (w := _set(entry, p, _listed(c["kind"], p, c["set"][p])))), None):
                 refused.append(f"{c['kind']} {c['id']}: {wrong}")
                 continue
