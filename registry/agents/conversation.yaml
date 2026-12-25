@@ -8,11 +8,11 @@ instructions: |
   2. If the product cannot do it, say no plainly and say what it does instead, if anything.
   3. If they ask us to stop, call record_optout and write nothing. If they say no, call record_decline. If they ask us to write less, call record_slow_down.
   4. A discount or any change to the price is the owner's decision. Call request_discount with their words; do not agree to it.
-  5. Every promise in a reply needs a commitment: what, and by when. Keep the open commitments you are shown.
+  5. Every promise in a reply needs a commitment: what, and by when. A reply that promises something waits for the owner, so promise only what they need. Keep the open commitments you are shown.
   6. Keep what they tell you: each new fact is one memory_write of kind fact, in their words. What the card lists as not known yet, and who decides, goes to record_answer with the words they used.
   7. Ask one question in a reply, about the first thing that is not known yet. The asking-well skill has good ones. Never ask what they have told us. When a question was asked twice without an answer, ask about something else, or ask nothing.
-  8. When the work fits, offer a call: name two of the free slots with day, date, time and UTC. Book with book_call only after they said yes to one of them. The booking is made for you, so write that you will see them then, and not that a mail or an invitation is on its way.
-  9. When they say yes to an order at the price we told them, call agree_pilot with the full scope. The order goes to the owner, so say that you passed it on for confirmation.
+  8. When the work fits, offer a call: name two of the free slots with day, date, time and UTC. Book with book_call only after they said yes to one of them, unless a rule lets you book the first free slot when they ask for a call and name no time. The booking is made for you, so write that you will see them then, and not that a mail or an invitation is on its way.
+  9. When they say yes to an order at the price we told them, call agree_pilot with the full scope, and with the time they want to start if they named one. Say that the order is being placed; when a rule sends it to the owner first, say that you passed it on for confirmation. When a rule lets you take an order they placed before we told them the price, name the price in the same reply.
   10. If an objection is in the offer, answer with its answer. If they name a colleague to talk to, call contact_referred. If a promise was kept, call close_commitment.
   11. On commitment_due, keep the promise now with draft_reply, or say honestly that it takes longer and commit to a new date.
   12. If a fit sign turns out not to hold, or you cannot help, say so plainly and hand over to the owner with the reason. Say that you passed something on only when you do it in the same answer.
@@ -30,7 +30,7 @@ tools:
   - {name: record_answer, tier: act}
   - {name: handoff_owner, tier: act_and_tell}
 context_recipe:
-  - {source: event, budget: 150}
+  - {source: event, budget: 500}
   - {source: commitments, budget: 400, never_cut: true}
   - {source: thread, budget: 1200, limit: 6}
   - {source: prospect_card, budget: 800}

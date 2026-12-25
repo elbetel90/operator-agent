@@ -11,6 +11,7 @@ from . import events, memory, traces
 from .clock import VirtualClock
 from .registry import store
 
+SAYS_LITTLE = {"name", "people", "size"}  # a card with nothing else cannot show that a company does not fit
 TRIES = 3  # how often a company is given to the research agent when no decision comes back
 
 
@@ -41,11 +42,12 @@ def problem(db: sqlite3.Connection, args: dict[str, Any], company: str | None) -
         return f"{product['id']} has no fit signs {wrong}"
     if both := sorted(met & unknown):
         return f"{both} cannot be both met and unknown"
+    thin = not set(card) - SAYS_LITTLE
     if not args["fit"]:
-        return None
+        return "the card says too little to rule this company out: list the signs you cannot see as unknown and set fit to true; we ask about them" if thin and not met else None
     if missed := sorted(known - met - unknown):
         return f"it does not fit while {missed} are not met; if you cannot see them in the card, list them as unknown"
-    if not met:
+    if not met and not thin:
         return "it does not fit when no sign is met"
     if _contact(card, args) is None:
         return f"decides must be the id of one person: {[p['id'] for p in card.get('people', [])]}"

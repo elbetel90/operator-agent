@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
@@ -18,7 +19,16 @@ WORTH_TELLING = ("building", *FINAL)  # the other states change nothing for the 
 PERIODS = {"day": 1, "week": 7, "month": 30}
 
 
-def _terms(db: sqlite3.Connection, person: str | None) -> tuple[dict[str, Any] | None, str | None]:
+_ORDERS = re.compile(r"\b(?:order|buy|purchase|sign up for|go ahead with)\b", re.I)
+
+
+def _ordered_unasked(db: sqlite3.Connection, product: dict[str, Any], words: str) -> bool:
+    """Their own words order what the first price is for, and the owner lets us take that at the price in force."""
+    return bool(calls.first_words(db, "order_at_price_in_force") and _ORDERS.search(words) and not calls._NO.search(words)
+                and any(w.lower() in words.lower() for w in product["prices"][0]["words"]))
+
+
+def _terms(db: sqlite3.Connection, person: str | None, words: str = "") -> tuple[dict[str, Any] | None, str | None]:
     """What they can agree to now: the product's first price, as we last quoted it to them."""
     row = db.execute("SELECT product FROM pipeline WHERE person = ?", (person,)).fetchone()
     product = store.get(db, "product", row["product"]) if row and row["product"] else None
@@ -26,6 +36,8 @@ def _terms(db: sqlite3.Connection, person: str | None) -> tuple[dict[str, Any] |
         return None, "there is no live product in this conversation"
     first = product["prices"][0]
     quote = next((q for q in prices.quoted_before(db, person) if (q["product"], q["purpose"]) == (product["id"], first["purpose"])), None)
+    if quote is None and _ordered_unasked(db, product, words):
+        return {"product": product["id"], "purpose": first["purpose"], "amount": first["amount"], "currency": first["currency"], "version": product["version"], "unquoted": True}, None
     if quote is None:
         return None, f"we have not told them the price for {first['purpose']} yet, so they cannot have agreed to it"
     if quote["amount"] != first["amount"] and quote["version"] != product["version"]:
@@ -43,12 +55,14 @@ def _full(db: sqlite3.Connection, product: dict[str, Any], now: datetime) -> boo
     return sum(json.loads(r["content"])["product"] == product["id"] for r in used) >= limit["count"]
 
 
-def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, company: str | None, now: datetime) -> str | None:
+def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, company: str | None, now: datetime, reply: str = "") -> str | None:
     if memory.current(db, "work", ("signed_terms",), (company or "",), "active"):
         return "this company has an order in work already"
-    terms, wrong = _terms(db, person)
+    terms, wrong = _terms(db, person, args["their_words"])
     if wrong:
         return wrong
+    if terms.get("unquoted") and f"{terms['amount']:g}" not in reply.replace(",", ""):
+        return f"they have not heard the price from us: say in the reply of this same answer that the order is for {terms['amount']:g} {terms['currency']}"
     if not calls.said(db, person, args["their_words"]):
         return "their_words must be copied from the message you are answering"
     product = store.get(db, "product", terms["product"])
@@ -59,7 +73,8 @@ def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, co
 
 def agree(db: sqlite3.Connection, args: dict[str, Any], person: str, company: str, source: str, at: str) -> None:
     """Keep the agreed terms and start the order. A later price change does not touch them."""
-    terms, _ = _terms(db, person)
+    terms, _ = _terms(db, person, args["their_words"])
+    terms.pop("unquoted", None)
     id = memory.add(db, scope="work", subject=company, kind="signed_terms", content=json.dumps({**terms, "scope": args["scope"]}),
                     source=source, at=at, status="active")
     db.execute("UPDATE pipeline SET stage = 'pilot_agreed', next_step = 'order', next_at = NULL, updated_at = ? WHERE person = ?", (at, person))

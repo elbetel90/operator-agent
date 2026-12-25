@@ -23,11 +23,11 @@ def _slug(text: str, most: int = 5) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", text.lower())[:most])
 
 
-def problem(db: sqlite3.Connection, tool: str, args: dict[str, Any], *, person: str | None, company: str | None, at: str, tools: set[str]) -> str | None:
+def problem(db: sqlite3.Connection, tool: str, args: dict[str, Any], *, person: str | None, company: str | None, at: str, tools: set[str], reply: str = "") -> str | None:
     """What our records say against an action, told to the agent while it can still correct it."""
     now = parse_time(at)
     checks = {"qualify": lambda: research.problem(db, args, company), "book_call": lambda: calls.problem(db, args, person, company, now),
-              "record_answer": lambda: calls.answer_problem(db, args, person), "agree_pilot": lambda: pilots.problem(db, args, person, company, now),
+              "record_answer": lambda: calls.answer_problem(db, args, person), "agree_pilot": lambda: pilots.problem(db, args, person, company, now, reply),
               "report_owner": lambda: lead.report_problem(db, args, now), "ask_owner_people": lambda: lead.ask_problem(db, args),
               "propose_rule": lambda: lead.rule_problem(db, args), "record_forecast": lambda: lead.forecast_problem(db, args, now),
               "write_plan": lambda: lead.plan_problem(db, args, tools), "assign": lambda: _no_agent(db, args["agent"])}

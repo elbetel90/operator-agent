@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from . import memory, research
+from . import memory, policy, research
 from .clock import VirtualClock, parse_time
 from .db import Database
 from .registry import store
@@ -68,6 +68,15 @@ def _names_slot(text: str, t: datetime) -> bool:
     return bool(re.search(day, text, re.I) and re.search(hour, text, re.I))
 
 
+_WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|have|jump on|ready for)\b[^.?!]*\b(?:call|meeting|demo)\b", re.I)
+_NO = re.compile(r"\b(?:not|no|never|don't|cannot|can't|won't|if|unless|before)\b|\?", re.I)
+
+
+def first_words(db: sqlite3.Connection, name: str) -> bool:
+    """Whether the owner lets us act on a plain request at once. A rule has to name it; without one we ask the person first."""
+    return policy.tier(db, [name]) in ("act", "act_and_tell")
+
+
 def standing(db: sqlite3.Connection, person: str | None) -> str | None:
     """The state of the person's call: "sent" once it is booked, another state while it is not settled, or None."""
     row = db.execute(f"SELECT status FROM outbox WHERE kind = 'call' AND person = ? AND status IN {LIVE} ORDER BY id DESC LIMIT 1", (person,)).fetchone()
@@ -85,6 +94,8 @@ def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, co
         return f"{args['slot']} is not one of the free slots"
     if not said(db, person, args["their_words"]):
         return "their_words must be copied from the message you are answering"
+    if first_words(db, "book_first_free") and _iso(slot) == free(db, now)[0] and _WANTS_CALL.search(args["their_words"]) and not _NO.search(args["their_words"]):
+        return None  # they asked for a call and named no time
     if not any(_names_slot(r["text"], slot) for r in db.execute("SELECT text FROM messages WHERE person = ?", (person,))):
         return "this time was never named in the conversation: offer it first and book it once they agree"
     return None

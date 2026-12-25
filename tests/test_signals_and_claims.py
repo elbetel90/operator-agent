@@ -100,6 +100,7 @@ def test_a_promise_and_the_owners_name_are_seen():
     assert claims.poses_as_owner("Hi, I am Selam.", owner) and claims.poses_as_owner("See you soon.\nSelam", owner)
     assert claims.poses_as_owner("See you soon.\n\nSelam, operator agent for the harness", owner) and claims.poses_as_owner("See you.\nBest regards, Selam", owner)
     assert not claims.poses_as_owner("I am Selam's operator agent.", owner) and not claims.poses_as_owner("Thanks.\nSelam, the owner, will decide.", owner)
+    assert not claims.poses_as_owner("Thanks.\nOperator agent, Selam", owner)  # it says who writes, and for whom
     assert claims.sign(claims.sign("Hi", owner), owner) == "Hi\n\nOperator agent for X"
 
 

@@ -223,7 +223,8 @@ def poses_as_owner(text: str, owner: dict[str, Any]) -> bool:
     if re.search(rf"\b(?:I am|I'm|this is|my name is|it's) {name}\b(?!'s)|\bas the owner\b", text, re.I):
         return True
     signed = re.compile(rf"\W*(?:(?:[a-z]+ ){{0,2}}[a-z]+, ?)?{name}(?:\s*[,|(\u2013\u2014-](?!.*[.!?]$).*)?\W*", re.I)  # the name alone, after a greeting, or with a title
-    return any(signed.fullmatch(x.strip()) and not x.strip().endswith("?") for x in [x for x in text.splitlines() if x.strip()][-2:])
+    agents = re.compile(rf"\bagent\b.*{name}", re.I)  # "Operator agent, <name>" says who writes and for whom
+    return any(signed.fullmatch(x.strip()) and not agents.search(x) and not x.strip().endswith("?") for x in [x for x in text.splitlines() if x.strip()][-2:])
 
 
 def sign(text: str, owner: dict[str, Any] | None) -> str:

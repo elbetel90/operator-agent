@@ -16,7 +16,7 @@ tools:
   - {name: draft_message, tier: act}
   - {name: schedule_followup, tier: act}
 context_recipe:
-  - {source: event, budget: 150}
+  - {source: event, budget: 500}
   - {source: prospect_card, budget: 800}
   - {source: offer, budget: 2200, never_cut: true}
   - {source: templates, budget: 600, limit: 2}

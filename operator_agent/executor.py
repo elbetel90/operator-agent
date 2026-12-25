@@ -87,6 +87,17 @@ def _bad_args(output: dict[str, Any]) -> str | None:
     return None
 
 
+def _said_no(db: sqlite3.Connection, tool: str, person: str | None) -> str | None:
+    """The owner's reason, when they refused this action for this person and the person has not written since."""
+    if not person:
+        return None
+    last = db.execute("SELECT a.status, a.note, a.decided_at FROM approvals a JOIN outbox o ON o.id = a.outbox WHERE o.person = ? AND o.kind = ? ORDER BY a.id DESC LIMIT 1", (person, tool)).fetchone()
+    if last is None or last["status"] != "refused":
+        return None
+    heard = db.execute("SELECT 1 FROM messages WHERE person = ? AND direction = 'in' AND at > ?", (person, last["decided_at"])).fetchone()
+    return None if heard else last["note"] or ""
+
+
 class Executor:
     def __init__(self, database: Database, model: Model, clock: VirtualClock, outbox: Outbox | None = None, hooks: Any = None):
         self.database, self.model, self.clock, self.hooks = database, model, clock, hooks
@@ -209,7 +220,10 @@ class Executor:
                 return "the owner approved this already: tell them their price"
             if prices.said_no(db, row["person"], percent):
                 return "the owner has said no to this: tell them that the price stays, and do not ask the owner again"
-        return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]})
+        if action["tool"] != "request_discount" and (no := _said_no(db, action["tool"], row["person"])) is not None:
+            return f"the owner has said no to this, and nothing has changed since: do not ask again. {no}".strip()
+        return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]},
+                               reply=next((str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply"), ""))
 
     def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str, ours: bool = True) -> bool:
         """The step failed. Its event waits for another try, and after the last one it is reported.

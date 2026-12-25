@@ -84,8 +84,8 @@ def ask_problem(db: sqlite3.Connection, args: dict[str, Any]) -> str | None:
     ids = [p["id"] for p in owner["people"]] if owner else []
     if args["person"] not in ids:
         return f"person must be one of the owner's people: {ids}"
-    if any(q["to"] == args["person"] and _plain(q["question"]) == _plain(args["question"]) for q in questions(db)):
-        return "you asked them this already"
+    if any((q["to"] == args["person"] or q["answer"]) and _plain(q["question"]) == _plain(args["question"]) for q in questions(db)):
+        return "you asked this already"
     return None
 
 

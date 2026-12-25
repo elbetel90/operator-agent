@@ -59,6 +59,8 @@ def _event(s: Scope) -> list[Item]:
     # Only fields we set ourselves, and the owner's own words. What a prospect wrote appears in `thread`, marked as untrusted.
     known = {k: s.event[k] for k in ("type", "at", "prospect", "number", "returned_because", "owner_said", "warning", "note", "state", "kind") if s.event.get(k) is not None}
     out = [Item(json.dumps(known), "event")]
+    if s.event.get("type") == "redraft" and s.event.get("your_draft"):
+        out.append(Item(f"Your last draft: {json.dumps(s.event['your_draft'], ensure_ascii=False)}", "event", True))
     if s.event.get("type") == "owner_message" and s.event.get("channel") == "console" and s.event.get("text"):
         out.append(Item(f"The owner wrote: {json.dumps(s.event['text'], ensure_ascii=False)}", "event", True))
     return out

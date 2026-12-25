@@ -442,7 +442,8 @@ class Outbox:
         db.execute("UPDATE outbox SET redrafts = ? WHERE id = ?", (tries, row["id"]))
         if tries > MAX_REDRAFTS:
             return self._refuse(db, row, guard, f"{why} (after {MAX_REDRAFTS} new drafts)")
-        body = {"type": "redraft", "prospect": row["person"], "kind": row["kind"], "origin": json.loads(row["origin"]), "returned_because": f"{why}. The person has not seen that draft, so do not mention it.", "outbox": row["id"], "at": self.clock.iso()}
+        body = {"type": "redraft", "prospect": row["person"], "kind": row["kind"], "origin": json.loads(row["origin"]), "your_draft": claims.unsigned(row["text"], self._owner(db)),
+                "returned_because": f"{why}. The person has not seen that draft, so do not mention it. Change what is wrong and keep the rest, such as the price, the times you offered and your question.", "outbox": row["id"], "at": self.clock.iso()}
         db.execute("INSERT INTO events (key, type, company, person, body, at, handler) VALUES (?,'redraft',?,?,?,?,?)",
                    (f"redraft|{row['id']}|{tries}", row["company"], row["person"], json.dumps(body), self.clock.iso(), row["agent"]))
         return self._set(db, row, "returned", guard=guard, why=why)
@@ -463,6 +464,10 @@ class Outbox:
     def decide(self, db: sqlite3.Connection, event: dict[str, Any]) -> str:
         """Apply one decision from the owner's console."""
         a = db.execute("SELECT * FROM approvals WHERE id = ?", (event.get("approval"),)).fetchone()
+        if event.get("channel") == "console" and a is not None and a["status"] == "refused" and not a["note"] and event.get("decision") == "refuse" and event.get("why"):
+            db.execute("UPDATE approvals SET note = ? WHERE id = ?", (event["why"], a["id"]))  # the reason came after the no
+            self._learn(db, db.execute("SELECT * FROM outbox WHERE id = ?", (a["outbox"],)).fetchone(), "refuse", event)
+            return "the reason was kept"
         if event.get("channel") != "console" or a is None or a["status"] != "waiting":
             return "ignored: " + ("no such approval" if a is None else "not from the owner's console" if a["status"] == "waiting" else a["status"])
         choice = event.get("decision")
@@ -473,7 +478,7 @@ class Outbox:
             return "ignored: only a message can be written again, and the agent needs a reason"
         db.execute("UPDATE approvals SET status = ?, decided_at = ?, channel = 'console', note = ? WHERE id = ?",
                    ("refused" if choice in ("refuse", "rewrite") else "approved", self.clock.iso(), event.get("why"), a["id"]))
-        if choice != "approve" and row["kind"] in people.MESSAGES:
+        if choice != "approve" and (row["kind"] in people.MESSAGES or event.get("why")):
             self._learn(db, row, choice, event)
         if choice == "rewrite":
             return self._return(db, row, "owner", f"The owner wants it written differently: {event['why']}")
