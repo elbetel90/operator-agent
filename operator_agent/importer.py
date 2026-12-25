@@ -188,7 +188,7 @@ class Importer:
                 out["rule", rule["id"]] = {**rule, "owner": id, "source": "our standard rule"}
         return out
 
-    def _current(self) -> dict[tuple[str, str], dict[str, Any]]:
+    def current(self) -> dict[tuple[str, str], dict[str, Any]]:
         with self.database.read() as db:
             return {(r["kind"], r["id"]): json.loads(r["body"]) for r in db.execute("SELECT kind, id, body FROM entries WHERE current = 1 AND kind != 'agent' ORDER BY kind, id").fetchall()}
 
@@ -221,7 +221,7 @@ class Importer:
         return " ".join(json.loads(row["body"])["not_used"]) if row else ""
 
     def _read(self, text: str, at: str, client: str, start: bool) -> dict[str, Any]:
-        base = self._current()
+        base = self.current()
         fresh = not any(kind == "owner" for kind, _ in base)
         if fresh:
             base = self._start(client)

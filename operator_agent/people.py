@@ -120,6 +120,7 @@ def _end(db: sqlite3.Connection, person: str, stage: str, at: str) -> None:
 def record_optout(db: sqlite3.Connection, person: str, source: str, at: str) -> None:
     if not memory.current(db, "prospect", ("optout",), (person,)):
         memory.add(db, scope="prospect", subject=person, kind="optout", content="asked us to stop writing", source=source, at=at, confidence="stated")
+    db.execute("INSERT OR IGNORE INTO pipeline (person, company, stage, updated_at) VALUES (?,?,'opted_out',?)", (person, person.split("/")[0], at))  # the board has to show it, also for somebody we never wrote to
     _end(db, person, "opted_out", at)
 
 
@@ -175,6 +176,8 @@ def wrote_to_us(db: sqlite3.Connection, person: str, at: str) -> None:
     """A message reopens a prospect who went quiet or said no, and ends the planned follow-ups. Whoever writes first gets a record."""
     company = person.split("/")[0]
     known = db.execute("SELECT product FROM pipeline WHERE company = ? AND product IS NOT NULL ORDER BY updated_at DESC", (company,)).fetchone()
-    db.execute("INSERT OR IGNORE INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,?,'found',?)", (person, company, known["product"] if known else None, at))
+    live = [p["id"] for p in store.entries(db, "product") if p["status"] == "live"]
+    product = known["product"] if known else live[0] if len(live) == 1 else None  # with one product on sale it can only be about that one
+    db.execute("INSERT OR IGNORE INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,?,'found',?)", (person, company, product, at))
     db.execute(f"UPDATE pipeline SET next_step = 'answer', next_at = NULL, follow_ups = 0, updated_at = ?, stage = 'in_conversation' "
                f"WHERE person = ? AND stage NOT IN ({','.join('?' * len(DONE))})", (at, person, *DONE))

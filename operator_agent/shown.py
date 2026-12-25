@@ -16,7 +16,7 @@ from .db import Database
 from .services import ServiceError, Services
 
 
-def _reason(db: sqlite3.Connection, r: sqlite3.Row) -> str | None:
+def reason(db: sqlite3.Connection, r: sqlite3.Row) -> str | None:
     """Why a prospect went to the owner, or was not contacted. The board says it with the state."""
     if r["stage"] == "handed_to_owner":
         by_code = db.execute("SELECT id, json_extract(body, '$.reason') AS reason FROM traces WHERE outcome = 'handed_to_owner' AND json_extract(body, '$.person') = ? ORDER BY id DESC LIMIT 1", (r["person"],)).fetchone()
@@ -29,10 +29,13 @@ def _reason(db: sqlite3.Connection, r: sqlite3.Row) -> str | None:
 
 
 def _records(db: sqlite3.Connection) -> list[tuple[str, str, dict[str, Any]]]:
-    out = [("pipeline", r["person"], {k: r[k] for k in ("person", "company", "product", "stage", "next_step", "next_at")} | {"reason": _reason(db, r)})
+    out = [("pipeline", r["person"], {k: r[k] for k in ("person", "company", "product", "stage", "next_step", "next_at")} | {"reason": reason(db, r)})
            for r in db.execute("SELECT * FROM pipeline ORDER BY person")]
-    for r in db.execute("SELECT a.*, o.text, o.agent, o.body, o.edited FROM approvals a JOIN outbox o ON o.id = a.outbox ORDER BY a.id"):
+    for r in db.execute("SELECT a.*, o.text, o.agent, o.body, o.edited, o.product, o.amount, o.quotes, o.key FROM approvals a JOIN outbox o ON o.id = a.outbox ORDER BY a.id"):
         out.append(("approvals", str(r["id"]), {**{k: r[k] for k in ("id", "kind", "company", "person", "agent", "text", "why", "quoted", "status", "asked_at")},
+                                                "product": r["product"], "amount": r["amount"] if r["amount"] is not None else next((q["amount"] for q in json.loads(r["quotes"])), 0),
+                                                "subject": r["key"].partition("|")[2] if r["kind"] == "pilot_order" else f"approval-{r['id']}",
+                                                "percent": next((t["percent"] for t in json.loads(r["terms"]) if t.get("percent")), None),
                                                 "terms": json.loads(r["terms"]), "asks": None if r["text"] else json.loads(r["body"])}))
     return out
 

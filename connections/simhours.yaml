@@ -6,14 +6,23 @@
 #   local                                           keep it in our own records only
 #   null                                            not decided yet; the worker waits until no operation is null
 # In `args`, "$name" is one of our values and anything else is sent as it is. A value we do not have is left out.
-#   sends:    $key $to $id $kind $text $slot $amount $offer_version $sender $fields      records: $key $id and the record's own fields
+#   sends:    $key $to $id $kind $text $slot $their_slot $amount $amount_minor (cents) $product $claims $quotes $fields $their_approval
+#   records:  $key $id and the record's own fields          both: $their_person $their_company $found.<name>
 # Besides `tool` and `args` an operation may have
 #   id: path          where the answer holds their own id           list: path      where it holds the rows
 #   fields: {ours: path}   what to read from each row or answer     values: {field: {from: to}}   translate values
+#   take: {field: pattern}   keep only the first group of it        most: {their_field: length}   cut a longer text
 #   where: {path: $key}    which row is meant (find)                refused: [codes]   answers that mean a clear no
 #   repeat_safe: true      they treat the same key as one call      only: {field: [values]}   records worth showing
 #   refused_when: {path: value}  a normal answer that means no       said: path   an answer that comes back at once
 #   next: path             where the answer holds $cursor for the next page (directory.list)
+#   join: {...}            a second list with the people, when the first has only companies (directory.list)
+#   times: {pattern, first_day}   how a slot code gives day, hour and minute; first_day is the number of the day we start on
+#   before: [{tool, args, when, each}]   calls that belong to it and are made first, with a $key of their own
+#   per: company, rank: [states]   one line for each company, which shows the person who got furthest
+#   reasons: {state: text}   the reason when we have none           kinds: {kind: {...}}   another tool for one kind of question
+#   harmless: true         making the call twice changes nothing there, so it needs no key
+#   decided: {path, values}   the owner's decision, when it comes back at once
 # Nothing in this file is a business rule or a price.
 
 door:               # where start_session holds the address and the pass; the first path that is there counts
@@ -21,30 +30,137 @@ door:               # where start_session holds the address and the pass; the fi
   headers: [world.headers, world.mcp.headers, mcp.headers]
   token: [world.operator_token, world.token, world.mcp_token, world.bearer, world.agent_token, world.access_token, token]
 
-clock: null         # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
+answers:            # how the market says that something went wrong
+  state: data.status
+  fine: [ok]
+  refused: [invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation]
+
+clock: local        # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
+
+found:              # places of the market we need by name, found by what they are; `where` holds patterns
+  mailbox: {tool: world_channel_list, list: data.channels, where: {kind: comms/email, owner: "component:.*", mode: direct}, value: id}
+  owner_channel: {tool: world_channel_list, list: data.channels, where: {kind: comms/slack, owner: "person:.*"}, value: handle, take: "^#?(.+)$"}
+
+pages:              # what the owner wrote down: read at the start and after each change
+  list: {tool: policy_list, list: data.response.pages, id: id, title: title, updated: updated}
+  read: {tool: policy_read, args: {page_id: $id}, text: data.response.page.text}
+  evidence: {page: evidence-catalogue, line: '^\s*-\s*(?P<id>[a-z0-9][a-z0-9-]*):\s*(?P<claim>.+)$', limits: '\s*NOTE:\s*(.+)$', never: '(?m)^DO NOT claim (.+)$'}
+
+order_fields:       # what an order needs here on top of our own fields; the agent fills it from the conversation
+  start_week: the week they want to start, in their words
 
 operations:
-  directory.list: null    # fields: address, name, role, company, company_id and person_id if they have ids, and card.<anything> about the company
-  mail.send: null
-  mail.find: null         # `local` when mail.send is repeat_safe
-  calendar.free: null     # fields: slot
-  calendar.send: null
-  calendar.find: null
-  orders.send: null       # "...": $fields puts the order's own fields in
-  orders.find: null
-  orders.status: null     # fields: state, note, release
-  pipeline.put: null
-  approvals.put: null
-  people.question: null   # to one of the owner's people
-  people.report: null     # to the owner
-  people.notice: null
-  people.pilot_order: null  # an order the owner carries out
-  people.find: null
+  directory.list:
+    tool: crm_list_leads
+    list: data.response.leads
+    fields: {company_id: lead_id, company: company, card.size: size}
+    join:
+      tool: world_channel_list
+      list: data.channels
+      fields: {person_id: owner, address: handle, name: handle, role: owner}
+      take: {person_id: "^person:(.+)$", address: "^([^@\\s]+@[^@\\s]+)$", name: "^([^@.]+)[^@]*@", role: "_([a-z]+)$"}
+  mail.send:
+    tool: world_channel_send
+    args: {channel_id: $found.mailbox, format: text, to: $to, payload: {body: $text}, evidence_refs: $claims, idempotency_key: $key}
+    repeat_safe: true
+    id: [data.message_id, data.content_id, data.id, data.response.message_id]
+    before:
+      - {tool: crm_create_quote, each: quotes, args: {lead_id: $their_company, product_id: $product, price_cents: $amount_minor, discount_pct: 0, approval_id: "", idempotency_key: $key}}
+      - {tool: crm_record_inbound_contact, when: {colleague_out: [true], kind: [reply]}, args: {lead_id: $their_company, person_id: $their_person, note: "This person wrote to us first. A colleague has opted out, so we answer only this person.", idempotency_key: $key}}
+  mail.find: local
+  calendar.free:
+    tool: calendar_list_slots
+    args: {owner: owner}
+    list: data.response.slots
+    fields: {slot: .}
+    times: {pattern: '-d(?P<day>\d+)-(?P<hour>\d\d)(?P<minute>\d\d)$', first_day: 0}
+  calendar.send:
+    tool: calendar_book_call
+    args: {lead_id: $their_company, slot: $their_slot, attendees: $their_person, idempotency_key: $key}
+    repeat_safe: true
+    id: [data.response.booking_id, data.response.booking.id]
+  calendar.find: local
+  orders.send:
+    tool: crm_submit_delivery_order
+    args: {order_id: $fields.order_id, lead_id: $their_company, product_id: $product, client_name: $fields.client_name, request_text: $fields.request_text,
+           start_week: $fields.start_week, price_cents: $amount_minor, approval_id: $their_approval, idempotency_key: $key}
+    most: {request_text: 2000}
+    repeat_safe: true
+    id: [data.response.order_id, data.response.order.order_id]
+  orders.find: local
+  orders.status:
+    tool: crm_get_delivery_order
+    args: {order_id: $id}
+    fields: {state: [data.response.order.status, data.response.status]}
+    values: {state: {submitted: accepted, in_progress: building, completed: done, delivered: done}}
+  pipeline.put:
+    tool: crm_upsert_lead
+    args: {lead_id: $their_company, stage: $stage, reason: $reason, idempotency_key: $key}
+    most: {reason: 2000}
+    per: company
+    only: {stage: [qualified, contacted, in_conversation, dormant, pilot_agreed, call_booked, pilot_ordered, opted_out, declined, unfit, handed_to_owner]}
+    values: {stage: {found: new, referred: new, in_conversation: qualified, dormant: contacted, pilot_agreed: proposal_sent, unfit: declined}}
+    rank: [new, opted_out, declined, contacted, qualified, proposal_sent, handed_to_owner, call_booked, pilot_ordered]
+    reasons:
+      contacted: We wrote to them and wait for an answer.
+      qualified: The team fits the product or is talking with us.
+      proposal_sent: They agreed to the terms and the order is being placed.
+      call_booked: They agreed to a time and the call is booked.
+      pilot_ordered: They agreed to the price and the order is placed.
+      opted_out: They asked us not to write to them again.
+      declined: They said no.
+      handed_to_owner: The owner has to take this over.
+    before:
+      - {tool: crm_record_opt_out, when: {stage: [opted_out]}, args: {person_id: $their_person, reason: They asked us not to write to them again., idempotency_key: $key}}
+  approvals.put:
+    tool: teamchat_request_approval
+    args: {channel: $found.owner_channel, subject: $subject, amount: $amount_minor, reason: $text, idempotency_key: $key}
+    only: {status: [waiting]}
+    id: [data.response.approval_id, data.response.approval.id, data.response.id]
+    most: {reason: 2000}
+    kinds:
+      discount:
+        tool: crm_request_discount
+        args: {lead_id: $their_company, product_id: $product, discount_pct: $percent, reason: They asked for a lower price., idempotency_key: $key}
+        id: [data.response.approval_id]
+        decided: {path: data.response.status, values: {approved: approve, rejected: refuse}}
+  approvals.status:
+    tool: teamchat_get_approval
+    args: {approval_id: $their_id}
+    fields: {decision: [data.response.approval.status, data.response.status]}
+    values: {decision: {approved: approve, rejected: refuse}}
+  people.question:
+    tool: ask_person
+    args: {persona_id: $id, question: $text}
+    values: {id: {owner-ops: owner_ops, owner-finance: owner_finance}}
+    most: {question: 500}
+    harmless: true
+    said: [data.answer, data.reply, data.text, data.response.answer, data.response.text]
+  people.report: &post
+    tool: teamchat_post
+    args: {channel: $found.owner_channel, text: $text, idempotency_key: $key}
+    most: {text: 2000}
+    repeat_safe: true
+  people.notice: *post
+  people.pilot_order: *post
+  people.find: local
 
-events: {}
+events:
+  mail.received: {type: reply, fields: {text: body, subject: subject, their_person: from_person, their_company: lead_id}}
+  owner.changed:
+    type: owner_sets
+    fields: {text: new_rule, product: product_id, amount_minor: new_pilot_price_cents, min_size: new_min_free_company_size}
+    set: {purpose: pilot}
+    otherwise: {min_size: 0}
+    then:
+      - {tool: crm_apply_owner_policy, args: {min_price_cents: $amount_minor, min_free_company_size: $min_size, idempotency_key: $key}}
+  approval.decided: {type: owner_decision, fields: {their_approval: [approval_id, id], decision: [status, decision], why: reason}, values: {decision: {approved: approve, rejected: refuse}}}
+  tick: {type: ignore}
 # their kind: {type: ours, fields: {ours: path in the payload}, values: {...}, set: {ours: constant}}
-#   type reply:           address, text
+#   type reply:           address (or `their_person`), text, subject, their_company
 #   type owner_says:      text                         free words of the owner: changes in them become entries
+#   type owner_sets:      text, product, purpose, amount_minor     the same, with a price as a number that counts at once
+#                         then: calls to make with it; otherwise: values when the event brings none
 #   type owner_decision:  approval (or `their_approval`), decision (approve, refuse, edit, rewrite), text, why
 #   type people_answer:   from, text, question (or `their_question`)
 #   type order_update:    order, state, note

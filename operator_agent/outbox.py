@@ -544,12 +544,14 @@ class Outbox:
                     continue
                 db.execute("UPDATE outbox SET status = 'sending' WHERE id = ?", (id,))
                 row = db.execute("SELECT * FROM outbox WHERE id = ?", (id,)).fetchone()
-            extra, text = {}, row["text"]
+            extra, text = {"product": row["product"], "approval": self._yes(id)}, row["text"]
+            if row["kind"] in people.MESSAGES:
+                extra |= {"quotes": json.loads(row["quotes"]), "claims": json.loads(row["claims"])}
             if row["kind"] == "pilot_order":
-                extra = {"amount": row["amount"], "fields": json.loads(row["body"])}
+                extra |= {"amount": row["amount"], "fields": json.loads(row["body"])}
                 text = f"An order to carry out: {row['body']}"
             elif row["kind"] == "call":
-                extra = {"slot": json.loads(row["body"])["slot"]}
+                extra |= {"slot": json.loads(row["body"])["slot"]}
             try:
                 service = self._service(services, row)
                 if service is None:
@@ -575,6 +577,12 @@ class Outbox:
         with self.database.read() as db:
             product = store.get(db, "product", row["product"]) if row["product"] else None
         return services.of(row["kind"], product["channel"]["kind"] if product else None)
+
+    def _yes(self, id: int) -> int | None:
+        """The owner's approval this row leaves with, if it needed one."""
+        with self.database.read() as db:
+            row = db.execute("SELECT id FROM approvals WHERE outbox = ? AND status = 'approved' ORDER BY id DESC LIMIT 1", (id,)).fetchone()
+        return row["id"] if row else None
 
     def _sender(self) -> str | None:
         with self.database.read() as db:

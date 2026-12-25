@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -11,11 +12,15 @@ import yaml
 PATH = Path(__file__).resolve().parents[2] / "connections" / "simhours.yaml"
 OPERATIONS = ("directory.list", "mail.send", "mail.find", "calendar.free", "calendar.send", "calendar.find", "orders.send", "orders.find", "orders.status",
               "pipeline.put", "approvals.put", "people.question", "people.report", "people.notice", "people.pilot_order", "people.find")
+MAY = ("approvals.status",)  # a world may lack these, and nothing waits for them
 LOCAL_OK = {"directory.list", "mail.find", "calendar.find", "orders.find", "orders.status", "approvals.put", "people.find", "people.report", "people.notice"}
-KEYS = {"tool", "args", "id", "list", "fields", "values", "where", "refused", "repeat_safe", "only", "said", "next", "refused_when"}
+KEYS = {"tool", "args", "id", "list", "fields", "values", "where", "refused", "repeat_safe", "only", "said", "next", "refused_when",
+        "before", "kinds", "join", "take", "times", "per", "rank", "reasons", "decided", "most", "every", "harmless"}
+SMALL = {"tool", "args", "when", "each", "values", "refused", "refused_when", "most"}  # what a call in `before` may have
+FOUND = {"tool", "args", "list", "where", "value", "take"}
 SENDS = {"mail": ("mail.send",), "calendar": ("calendar.send",), "orders": ("orders.send",), "people": ("people.question", "people.report", "people.notice", "people.pilot_order")}
-NEEDS = {"reply": {"address", "text"}, "owner_says": {"text"}, "owner_decision": {"decision"}, "people_answer": {"text"}, "order_update": {"order", "state"}, "ignore": set()}
-CONSOLE = {"owner_says", "owner_decision", "order_update"}  # these come from the owner, because the map says that their kind does
+NEEDS = {"reply": {"address", "text"}, "owner_says": {"text"}, "owner_decision": {"decision"}, "people_answer": {"text"}, "order_update": {"order", "state"}, "owner_sets": {"text"}, "ignore": set()}
+CONSOLE = {"owner_says", "owner_sets", "owner_decision", "order_update"}  # these come from the owner, because the map says that their kind does
 LOCAL = "local"
 
 
@@ -61,7 +66,32 @@ def translate(op: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
 
 def read(op: dict[str, Any], body: Any) -> dict[str, Any]:
     """Our fields from their answer or payload. A field the map does not name is not taken over."""
-    return translate(op, {ours: v for ours, path in op.get("fields", {}).items() if (v := pick(body, path)) is not None})
+    out = {ours: v for ours, path in op.get("fields", {}).items() if (v := pick(body, path)) is not None}
+    for field, pattern in op.get("take", {}).items():
+        if field in out:
+            out[field] = part(pattern, out[field])
+    return translate(op, {k: v for k, v in out.items() if v is not None})
+
+
+def part(pattern: str, value: Any) -> str | None:
+    """The part of a value that a pattern marks with its first group. None when the value looks different."""
+    found = re.search(pattern, str(value))
+    return found[1] if found else None
+
+
+def at(times: dict[str, Any], begun: datetime, code: Any) -> datetime | None:
+    """The time behind a code such as "day 3, 10:00". The day is counted from the start of the run."""
+    found = re.search(times["pattern"], str(code))
+    if not found:
+        return None
+    day = begun.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=int(found["day"]) - times.get("first_day", 0))
+    return day + timedelta(hours=int(found["hour"]), minutes=int(found["minute"]))
+
+
+def cut(op: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
+    """Keep a field within the length they take."""
+    most = op.get("most", {})
+    return {k: v[:most[k] - 1] + "\u2026" if k in most and isinstance(v, str) and len(v) > most[k] else v for k, v in args.items()}
 
 
 def load(path: Path = PATH) -> dict[str, Any]:
@@ -88,7 +118,23 @@ def problems(m: Any, tools: list[dict[str, Any]] | None = None) -> list[str]:
             if "..." not in args:
                 out.extend(f"{where}: {op['tool']} needs {a!r}" for a in schema.get("required") or [] if a not in args)
 
-    out += [f"operations: no such operation {n!r}" for n in ops if n not in OPERATIONS]
+    def pattern(where: str, text: Any, *groups: str) -> None:
+        try:
+            has = re.compile(text)
+        except (re.error, TypeError):
+            out.append(f"{where}: is no pattern")
+            return
+        if missing := [g for g in groups if g not in has.groupindex] if groups else [] if has.groups else ["a group"]:
+            out.append(f"{where}: the pattern lacks {', '.join(missing)}")
+
+    def small(where: str, calls: Any) -> None:
+        for n, b in enumerate(calls or []):
+            tool(f"{where} {n + 1}", b)
+            out.extend(f"{where} {n + 1}: no such setting {k!r}" for k in sorted(set(b) - SMALL))
+            if "$key" not in str(b.get("args")):
+                out.append(f"{where} {n + 1}: must send $key, because it is made again together with the main call")
+
+    out += [f"operations: no such operation {n!r}" for n in ops if n not in OPERATIONS + MAY]
     for name in OPERATIONS:
         op = ops.get(name)
         if op is None:
@@ -101,12 +147,36 @@ def problems(m: Any, tools: list[dict[str, Any]] | None = None) -> list[str]:
         else:
             out += [f"{name}: no such setting {k!r}" for k in sorted(set(op) - KEYS)]
             tool(name, op)
+            small(f"{name}: before", op.get("before"))
+            if op.get("before") and not (op.get("repeat_safe") or name.endswith(".put")):
+                out.append(f"{name}: with `before` it has to be repeat_safe")
+            for kind, other in (op.get("kinds") or {}).items():
+                tool(f"{name}: {kind}", other)
+            if op.get("join"):
+                tool(f"{name}: join", op["join"])
+            for where in (op, op.get("join") or {}):
+                for field, text in (where.get("take") or {}).items():
+                    pattern(f"{name}: take {field}", text)
+            if op.get("times"):
+                pattern(f"{name}: times", op["times"].get("pattern"), "day", "hour", "minute")
+    if ops.get("approvals.status"):
+        tool("approvals.status", ops["approvals.status"])
+    for name, f in (m.get("found") or {}).items():
+        tool(f"found: {name}", f)
+        out += [f"found: {name}: no such setting {k!r}" for k in sorted(set(f) - FOUND)] + ([] if "value" in f else [f"found: {name}: has no 'value'"])
+        if f.get("take"):
+            pattern(f"found: {name}", f["take"])
+    if pages := m.get("pages"):
+        for name in ("list", "read"):
+            tool(f"pages: {name}", pages.get(name) or {})
+        if e := pages.get("evidence"):
+            pattern("pages: evidence", e.get("line"), "id", "claim")
     if ops.get("calendar.free") and "slot" not in (ops["calendar.free"].get("fields") or {}):
         out.append("calendar.free: fields has no slot")
     for service, sends in SENDS.items():
         if not isinstance(ops.get(f"{service}.find"), dict):  # then a lost answer can only be settled by sending the same key again
             for s in sends:
-                if isinstance(ops.get(s), dict) and not (ops[s].get("repeat_safe") and "$key" in str(ops[s].get("args"))):
+                if isinstance(ops.get(s), dict) and not ops[s].get("harmless") and not (ops[s].get("repeat_safe") and "$key" in str(ops[s].get("args"))):
                     out.append(f"{s}: without {service}.find it has to be repeat_safe and send $key, or a lost answer would repeat it")
     clock = m.get("clock")
     if isinstance(clock, dict) and "tool" in clock:
@@ -121,7 +191,8 @@ def problems(m: Any, tools: list[dict[str, Any]] | None = None) -> list[str]:
             out.append(f"events: {kind}: type must be one of {sorted(NEEDS)}")
             continue
         has = set(e.get("fields") or {}) | set(e.get("set") or {})
-        out += [f"events: {kind}: has no {f!r}" for f in sorted(NEEDS[e["type"]] - has)]
+        out += [f"events: {kind}: has no {f!r}" for f in sorted(NEEDS[e["type"]] - has - ({"address"} if "their_person" in has else set()))]
+        small(f"events: {kind}: then", e.get("then"))
         if e["type"] == "owner_decision" and not has & {"approval", "their_approval"}:
             out.append(f"events: {kind}: does not say which approval")
         out += [f"events: {kind}: {f!r} is set by us" for f in sorted(has & {"type", "channel", "key", "at"})]

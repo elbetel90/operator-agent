@@ -28,12 +28,13 @@ from ..openrouter import SpendLimit
 from ..registry import store as registry
 from ..runtime import Operator
 from ..services import ServiceError, Taken
-from . import mapping, services
+from . import mapping, pages, services
 from .runs import DOOR, folder, stop_event
 
 logger = logging.getLogger("operator_agent.worker")
 AGAIN_S = 30  # between two tries at something that failed, and between two looks at work that waits
 TRIES = 5
+STEPS = 4  # of a start
 
 
 class Alive:
@@ -86,7 +87,7 @@ class Run:
         if self.client:
             self.client.close()
         self.map, self.client = m, self.connect(url, None, headers=headers)
-        self.door = services.Door(services.World(self.client, self.sign), self.database, m)
+        self.door = services.Door(services.World(self.client, self.sign, m.get("answers")), self.database, m, parse_time(self.get("begun")))
         self.op = Operator(self.database, self.model, self.clock, services.services(self.door), hooks=Fresh(self, self.hooks), clean_outside=self._clean)
         self.importer = Importer(self.database, self.model, self.clock, self.op.ingest)
         self.op.recover()
@@ -135,10 +136,10 @@ class Run:
             if now := self._iso(mapping.pick(self._try(clock), clock.get("now") or "now")):
                 self.to(parse_time(now))
 
-    def _try(self, op: dict[str, Any]) -> Any:
+    def _try(self, op: dict[str, Any], values: dict[str, Any] | None = None) -> Any:
         """A call that may fail without harm: it is made again soon."""
         try:
-            return self.door.world.call(op, {})
+            return self.door.call(op, values or {})
         except (ServiceError, Taken) as e:
             logger.warning("%s", e)
             return None
@@ -155,16 +156,37 @@ class Run:
     def begin(self) -> None:
         """Entries, directory and brief, once. Each part may be repeated after a crash."""
         done = self.get("ready") or []
-        text = "\n\n".join(x for x in (as_text(self.body.get("brief") or ""), f"Goal: {as_text(self.body['goal'])}" if self.body.get("goal") else "") if x)
+        written = self._pages()
+        sold = ", ".join(map(str, self.body["products"])) if isinstance(self.body.get("products"), list) else ""
+        text = "\n\n".join(x for x in (as_text(self.body.get("brief") or ""), f"Goal: {as_text(self.body['goal'])}" if self.body.get("goal") else "",
+                                       f"Products to sell in this run: {sold}" if sold and written else "", pages.words(written)) if x)
         client = str(self.body.get("client_name") or "")
         for name, step in (("entries", lambda: self.importer.seed(client, text)), ("directory", lambda: services.take_directory(self.door)),
-                           ("brief", lambda: self._brief(text, client))):
+                           ("brief", lambda: self._brief(text, client)), ("proofs", lambda: self._proofs(written, self.get("begun"), "start"))):
             if name not in done:
                 logger.info("start: %s", name)
                 result = step()
                 done.append(name)
                 self.set("ready", done)
                 logger.info("start: %s done (%s)", name, result)
+
+    def _pages(self) -> dict[str, dict[str, str]]:
+        """The owner's pages as they were at the start, also after a restart."""
+        if (kept := self.get("pages")) is None:
+            self.set("pages", kept := pages.fetch(self.door))
+        return kept
+
+    def _change(self, kind: str, entry: dict[str, Any], key: str, at: str, start: bool = False) -> None:
+        self.op.ingest({"type": "owner_change", "channel": "console", "key": key, "at": at, "change": {"kind": kind, "entry": entry}, "said_in": key.split("|")[0], "at_start": start})
+
+    def _products(self) -> list[dict[str, Any]]:
+        return [b for (kind, _), b in self.importer.current().items() if kind == "product"]
+
+    def _proofs(self, written: dict[str, dict[str, str]], at: str, source: str) -> int:
+        changed = pages.add_to(self.door, written, self._products())
+        for entry in changed:
+            self._change("product", entry, f"{source}|proofs|{entry['id']}", at, start=source == "start")
+        return len(changed)
 
     def _brief(self, text: str, client: str) -> int:
         """A brief nobody can read must not stop the run for good: after some tries we go on with the entries we have, and say so."""
@@ -225,16 +247,22 @@ class Run:
         kind = how["type"]
         if kind == "ignore":
             return
-        if missing := [f for f in mapping.NEEDS[kind] if e.get(f) in (None, "")]:
+        if missing := [f for f in mapping.NEEDS[kind] if e.get(f) in (None, "") and not (f == "address" and e.get("their_person"))]:
             raise ValueError(missing)
         event: dict[str, Any] = {"type": kind, "key": id, "at": at, "channel": "console" if kind in mapping.CONSOLE else "world"}
         if kind == "reply":
             with self.database.write() as db:
-                event |= {"prospect": services.meet(db, str(e["address"])), "text": str(e["text"])}
-        elif kind == "owner_says":
+                event |= {"prospect": services.meet(db, e.get("address"), e.get("their_person"), e.get("their_company")), "text": str(e["text"])}
+            if (subject := str(e.get("subject") or "").strip()) and subject.lower() not in event["text"].lower():
+                event["text"] = f"{subject}\n\n{event['text']}"
+        elif kind in ("owner_says", "owner_sets"):
+            if kind == "owner_sets":
+                e["text"] = self._sets(id, at, how, e)
             found = self.importer.take(str(e["text"]), source=id, at=at)
             if left := self.importer.left(id) if found else str(e["text"]):  # a question or a wish is for the lead
                 self.op.ingest({**event, "type": "owner_message", "text": left})
+            if kind == "owner_sets":  # an old page must not bring the old number back
+                self._price(f"{id}|again", at, e)
             return
         elif kind == "owner_decision":
             approval = e.get("approval") or self._ours("approvals", e.get("their_approval"))
@@ -244,6 +272,59 @@ class Run:
         else:
             event |= {k: str(e[k]) for k in ("order", "state", "note") if e.get(k)}
         self.op.ingest(event)
+
+    def _price(self, key: str, at: str, e: dict[str, Any]) -> dict[str, Any] | None:
+        """Set a price the owner's event gives as a number. No model has to read it, so it holds at once. Returns the price in force."""
+        live = [p for p in self._products() if p["status"] == "live"]
+        product = next((p for p in live if p["id"] == e.get("product")), live[0] if len(live) == 1 and not e.get("product") else None)
+        if product is None:
+            return None
+        purpose = str(e.get("purpose") or product["prices"][0]["purpose"])
+        price = next((x for x in product["prices"] if purpose in (x["purpose"], *x["purpose"].split("-"))), None)
+        if price is None:
+            return None
+        if (cents := e.get("amount_minor")) is not None and int(cents) > 0 and price["amount"] != int(cents) / 100:
+            price["amount"] = int(cents) / 100 if int(cents) % 100 else int(cents) // 100
+            product["lineage"] = {"changed_by": "owner", "why": f"The owner's words: {str(e['text'])[:400]}"}
+            self._change("product", product, f"{key}|price", at)
+            with self.database.write() as db:
+                db.execute("INSERT INTO stated (kind, id, path, at) VALUES ('product',?,?,?) ON CONFLICT (kind, id, path) DO UPDATE SET at = MAX(at, excluded.at)", (product["id"], f"prices.{price['purpose']}.amount", at))
+        return price
+
+    def _sets(self, id: str, at: str, how: dict[str, Any], e: dict[str, Any]) -> str:
+        """The owner changed something. Numbers count at once, the world's own copy is brought up to date, and the pages are read again."""
+        price = self._price(id, at, e)
+        if price is None and e.get("amount_minor") is not None:
+            logger.error("event %s: no product or price of ours fits it", id)
+            self.trace("owner_price_not_placed", key=id, tell=True)
+        kept = {**(how.get("otherwise") or {}), **(self.get("kept") or {}), **{k: e[k] for k in how.get("otherwise") or {} if e.get(k) is not None}}
+        self.set("kept", kept)
+        if price:
+            self.door.before({"before": how.get("then")}, services.minor({**kept, **e, "amount": price["amount"], "key": f"set|{id}"}))
+        old, new = self._pages(), pages.fetch(self.door)
+        fresh = {k: p for k, p in new.items() if p["text"] != old.get(k, {}).get("text")}
+        if fresh:
+            self._proofs(new, at, id)
+            self.set("pages", new)
+            self.set(f"fresh|{id}", fresh)  # a second try sees the same text
+        return "\n\n".join(x for x in (str(e["text"]), pages.words(self.get(f"fresh|{id}") or {})) if x)
+
+    def decisions(self) -> int:
+        """The owner's answers to what waits: those that came back with the question, and those we have to ask for."""
+        with self.database.read() as db:
+            open_ = [(str(r["id"]), t["theirs"] if t else None) for r in db.execute("SELECT id FROM approvals WHERE status = 'waiting' ORDER BY id").fetchall()
+                     for t in [db.execute("SELECT theirs FROM refs WHERE place = 'approvals' AND ours = ?", (str(r["id"]),)).fetchone()]]
+        op, found = self.map["operations"].get("approvals.status"), 0
+        look = bool(op) and time.monotonic() - self.polled.get(-2, float("-inf")) >= op.get("every", 15)
+        if look and open_:
+            self.polled[-2] = time.monotonic()
+        for ours, theirs in open_:
+            choice = self.get(f"decided|{ours}")
+            if choice is None and look and theirs:
+                choice = mapping.read(op, self._try(op, {"id": ours, "their_id": theirs})).get("decision")
+            if choice in ("approve", "refuse"):
+                found += self.op.ingest({"type": "owner_decision", "channel": "console", "key": f"decided|{ours}", "approval": int(ours), "decision": choice})
+        return found
 
     def _ours(self, place: str, theirs: Any) -> str | None:
         with self.database.read() as db:
@@ -300,6 +381,12 @@ class Run:
     def waiting(self) -> bool:
         with self.database.read() as db:
             return db.execute("SELECT 1 FROM events WHERE status IN ('new', 'running') AND arrived = 1 UNION ALL SELECT 1 FROM outbox WHERE status IN ('approved', 'sending') UNION ALL SELECT 1 FROM puts WHERE done = 0 LIMIT 1").fetchone() is not None
+
+    def retry(self) -> None:
+        """When time moves with events only, a send that failed would wait for the next event. So it is tried again after a real pause."""
+        if self.map["clock"] == mapping.LOCAL:
+            with self.database.write() as db:
+                db.execute("UPDATE outbox SET not_before = NULL WHERE attempts > 0 AND status IN ('approved', 'sending')")
 
     def work(self) -> None:
         self.op.work()
@@ -398,12 +485,15 @@ class Worker:
             self.say("stopped")  # events stay with the front door, in order, until the owner's console starts us again
             return False
         self.sign("at work")
-        if len(run.get("ready") or []) < 3:
+        if len(run.get("ready") or []) < STEPS:
             run.begin()
         run.tick()
-        new = run.take(events) + run.poll() + run.answers()
+        new = run.take(events) + run.poll() + run.answers() + run.decisions()
         beat_due = run.heartbeat()
-        if new or beat_due or run.waiting() and time.monotonic() - self.last_work >= AGAIN_S:
+        again = run.waiting() and time.monotonic() - self.last_work >= AGAIN_S
+        if again:
+            run.retry()
+        if new or beat_due or again:
             run.work()
             self.last_work = time.monotonic()
             return True
