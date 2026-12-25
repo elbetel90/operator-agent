@@ -57,6 +57,7 @@ TOOLS: dict[str, Tool] = {
     "qualify": Tool("Record whether the company fits.", _args(
         {"fit": {"type": "boolean"}, "product": _TEXT, "signs_met": _IDS, "signs_unknown": _IDS, "reason": _TEXT}, {"decides": {**_TEXT, "description": "The id of the person to write to, as it stands in the card: the one who decides, or most likely does. Needed for a fit."}})),
     "draft_message": Tool("Propose a first message or a follow-up.", _DRAFT, "check"),
+    "draft_post": Tool("Propose a public post.", _args({"text": _TEXT, "claims": _EVIDENCE}), "check"),
     "schedule_followup": Tool("Set the next follow-up.", _args({"at": _WHEN, "why": _TEXT})),
     "draft_reply": Tool("Propose an answer to their message.", _DRAFT, "check"),
     "book_call": Tool("Book a call in a free slot they agreed to.", _args({"slot": _WHEN, "their_words": _THEIRS}), "check"),
@@ -78,7 +79,7 @@ TOOLS: dict[str, Tool] = {
 SOURCES: dict[str, frozenset[str]] = {name: frozenset(holds) for name, holds in {
     "event": (), "goal": (), "plan": (), "lessons": (), "cost_so_far": (), "rules": (), "voice": (),
     "owner_people": (), "answers": (), "forecasts": (), "progress": ("pipeline_counts", "other_prospects"),
-    "templates": (), "edit_lessons": (), "calendar": (), "commitments": (), "order_status": (),
+    "templates": (), "edit_lessons": (), "posts": (), "calendar": (), "commitments": (), "order_status": (),
     "pipeline_counts": ("pipeline_counts", "other_prospects"),
     "due_commitments": ("other_prospects",), "waiting_approvals": ("other_prospects",),
     "company": ("personal_facts",), "prospect_card": ("personal_facts",), "thread": ("message_text",),

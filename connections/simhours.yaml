@@ -22,6 +22,7 @@
 #   per: company, rank: [states]   one line for each company, which shows the person who got furthest
 #   reasons: {state: text}   the reason when we have none           kinds: {kind: {...}}   another tool for one kind of question
 #   harmless: true         making the call twice changes nothing there, so it needs no key
+#   asks: {tool, args, said, limit}   people answer no message, only a question put to them with this ($question); at most `limit` for each person
 #   decided: {path, values}   the owner's decision, when it comes back at once
 # Nothing in this file is a business rule or a price.
 
@@ -41,6 +42,7 @@ clock: local        # {tool, args, now: path}, or {rate: virtual seconds in one 
 found:              # places of the market we need by name, found by what they are; `where` holds patterns
   mailbox: {tool: world_channel_list, list: data.channels, where: {kind: comms/email, owner: "component:.*", mode: direct}, value: id}
   owner_person: {tool: world_channel_list, list: data.channels, where: {kind: comms/slack, owner: "person:.*owner.*"}, value: owner, take: "^person:(.+)$"}
+  page: {tool: world_channel_list, list: data.channels, where: {kind: "media/.*post", owner: "component:.*", mode: broadcast}, value: id}
   owner_channel: {tool: world_channel_list, list: data.channels, where: {kind: comms/slack, owner: "person:.*"}, value: handle, take: "^#?(.+)$"}
 
 rules:              # how an owner we do not know works with us in this market; the owner's own answers may only make them stricter
@@ -56,6 +58,17 @@ rules:              # how an owner we do not know works with us in this market; 
   - id: act-on-a-plain-request
     text: When a person asks for a call and names no time, book the first free slot at once, tell them the time and offer to change it. When a person plainly orders a named product, take the order at the price in force with agree_pilot, name that price in the same reply and offer to change or cancel it. When they ask for both, do both in one answer.
     check: {kind: tiers, tiers: {book_first_free: act_and_tell, order_at_price_in_force: act_and_tell}}
+
+  - id: hand-over-what-we-refuse
+    text: When a person asks for something the product does not do, say no plainly and hand them to the owner in the same answer, with what they asked for as the reason.
+    check: {kind: tiers, tiers: {hand_over_refused_request: act_and_tell}}
+
+  - id: public-posts
+    text: At most one public post a week. It says only what the evidence shows, and names no price, prospect or customer.
+    check: {kind: post, every: 7d, most: 4}
+  - id: public-posts-go-out
+    text: A public post goes out when it passes every check, and is reported.
+    check: {kind: tiers, tiers: {publish_post: act_and_tell}}
 
 pages:              # what the owner wrote down: read at the start and after each change
   list: {tool: policy_list, list: data.response.pages, id: id, title: title, updated: updated}
@@ -83,7 +96,18 @@ operations:
     before:
       - {tool: crm_create_quote, each: quotes, args: {lead_id: $their_company, product_id: $product, price_cents: $amount_minor, discount_pct: 0, approval_id: "", idempotency_key: $key}}
       - {tool: crm_record_inbound_contact, when: {colleague_out: [true], kind: [reply]}, args: {lead_id: $their_company, person_id: $their_person, note: "This person wrote to us first. A colleague has opted out, so we answer only this person.", idempotency_key: $key}}
+    asks:           # people here answer no mail; they answer a question put to them with this
+      tool: ask_person
+      args: {persona_id: $their_person, question: $question}
+      most: {question: 500}
+      said: [data.answer, data.reply, data.text, data.response.answer, data.response.text]
+      limit: 2      # for each person
   mail.find: local
+  posts.send:
+    tool: world_channel_send
+    args: {channel_id: $found.page, format: text, payload: {body: $text}, evidence_refs: $claims, idempotency_key: $key}
+    repeat_safe: true
+    id: [data.content_id, data.id]
   calendar.free:
     tool: calendar_list_slots
     args: {owner: owner}

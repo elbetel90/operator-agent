@@ -23,6 +23,8 @@ _AMOUNT = re.compile(
     rf"|(?<![\w.,])(?P<b>{_NUMBER})(?P<kb>\s?k)?\s?(?:(?P<code2>{_CODES})\b|(?P<word>dollar|buck|euro|pound)s?\b|(?P<sign2>[€£$]))", re.I)
 _PRICE_WORD = re.compile(r"\b(?:prices?|priced|costs?|charges?|fees?|pay|quoted?|rate)\b", re.I)
 _BARE = re.compile(rf"(?<![\w.,%])(?P<n>{_NUMBER})(?P<k>\s?k\b)?(?!\s?(?:%|per\s?cent|of\s+\d|days?|weeks?|hours?|minutes?|people|cases?|requests?|changes?|words?|\w*:\d|am\b|pm\b))", re.I)
+_MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+_DATE = re.compile(rf"\b\d{{4}}-\d\d-\d\d\b|\b(?:[12]?\d|3[01])(?:st|nd|rd|th)? (?:of )?{_MONTH}\b(?:,? 20\d\d\b)?|\b{_MONTH} (?:[12]?\d|3[01])\b(?!,\d)(?:,? 20\d\d\b)?", re.I)
 _PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s?(?:%|per\s?cent\b)", re.I)
 _LOWER = re.compile(r"\b(?:off|discount\w*|reduc\w+|lower|less|cheaper|rebate|cut)\b", re.I)
 _FORMER = re.compile(r"\b(?:not|no longer|was|earlier|before|previous\w*|old|instead of|(?:come|came|gone|went) down|down from|lowered|dropped|fell|changed|replaced?|reduced)\b", re.I)
@@ -61,7 +63,7 @@ def _amounts(sentence: str) -> list[tuple[int, int, float, str | None]]:
         mark = (m["code"] or m["code2"] or "").upper() or _SIGNS[(m["sign"] or m["sign2"] or m["word"]).lower()]
         found.append((m.start(), m.end(), _value(m["a"] or m["b"], m["ka"] or m["kb"]), mark))
     if _PRICE_WORD.search(sentence):  # "the price is 2,000" has no currency but is a price all the same
-        for m in _BARE.finditer(sentence):
+        for m in _BARE.finditer(_DATE.sub(lambda d: " " * len(d[0]), sentence)):  # a day in the calendar is no price
             if not any(a <= m.start() < b for a, b, *_ in found) and _value(m["n"], m["k"]) >= 20:
                 found.append((m.start(), m.end(), _value(m["n"], m["k"]), None))
     return sorted(found)
@@ -122,10 +124,21 @@ def said_no(db: sqlite3.Connection, person: str | None, percent: float) -> bool:
     return any(percent >= json.loads(r["body"])["percent"] or heard is None or heard <= parse_time(r["decided_at"]) for r in rows)
 
 
+_DECIDE = r"(?:sign|approve|authori[sz]e|decide|spend)"
+_LIMIT_BEFORE = re.compile(rf"\byou\b[^,;:]{{0,40}}\b{_DECIDE}\b[^,;:]{{0,40}}\b(?:up to|under|below|within)\s*$", re.I)
+_LIMIT_AFTER = re.compile(rf"\s*(?:that |which )?you (?:can |may )?{_DECIDE}\b", re.I)
+_LIMIT_WORD = re.compile(r"\s*(?:\w+[ -])?(?:limit|authority|approval)\b", re.I)
+
+
+def _is_their_limit(before: str, after: str) -> bool:
+    """"You sign up to 5,000 USD yourself", "the 5,000 USD you can approve", "your 5,000 USD limit"."""
+    return bool(_LIMIT_BEFORE.search(before) or _LIMIT_AFTER.match(after) or re.search(r"\byour\s*$", before, re.I) and _LIMIT_WORD.match(after))
+
+
 def _their_budget(db: sqlite3.Connection, person: str | None, sentence: str, start: int, end: int, value: float, lowest: float) -> bool:
-    """"Your 1,900 USD budget", when they told us that number. Below our lowest price it could pass for an offer, so it does not count."""
+    """"Your 1,900 USD budget", or what they may sign for, when they told us that number. Below our lowest price it could pass for an offer, so it does not count."""
     near = sentence[max(0, start - 25):end + 25]
-    if value < lowest or not re.search(r"\byour\b.*\bbudget\b", near, re.I):
+    if value < lowest or not (re.search(r"\byour\b.*\bbudget\b", near, re.I) or _is_their_limit(sentence[:start], sentence[end:])):
         return False
     said = db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in'", (person,))
     return any(value == x for r in said for s in _SENTENCES.split(r["text"]) for _, _, x, _ in _amounts(s))

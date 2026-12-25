@@ -14,7 +14,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from . import actions, calls, context, control, events, leases, memory, pilots, policy, prices, signals, traces
+from . import actions, calls, claims, context, control, events, leases, memory, pilots, policy, prices, signals, traces
 from .clock import VirtualClock
 from .db import Database
 from .model import Model, ModelError, estimate_tokens
@@ -220,7 +220,19 @@ class Executor:
                 out.append(f"they asked for a call and named no time: use book_call with slot {slot}, which is {calls.say(slot)}, and tell them that time")
             if "agree_pilot" in may - done and (words := pilots.owed(db, row["person"], row["company"], self.clock.now())):
                 out.append(f"they placed an order: use agree_pilot with their_words {json.dumps(words)}, and name the price")
+            if "handoff_owner" in may - done and (words := self._refused(db, output, row)):
+                out.append(f"they ask for {json.dumps(words)}, which we do not offer, and the owner wants to hear of it: use handoff_owner too, with that as the business reason")
         return "; ".join(out) or None
+
+    @staticmethod
+    def _refused(db: sqlite3.Connection, output: dict[str, Any], row: sqlite3.Row) -> str | None:
+        """What they ask for and the answer says no to, when a rule of the owner names this and the owner does not have them already."""
+        lead = db.execute("SELECT stage, product FROM pipeline WHERE person = ?", (row["person"],)).fetchone()
+        if not calls.first_words(db, "hand_over_refused_request") or lead and lead["stage"] == "handed_to_owner":
+            return None
+        live = [p for p in store.entries(db, "product") if p["status"] == "live"]
+        reply = " ".join(str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply")
+        return claims.refused_need(calls.unanswered(db, row["person"]), reply, [p for p in live if lead and p["id"] == lead["product"]] or live)
 
     def _problem(self, db: sqlite3.Connection, action: dict[str, Any], row: sqlite3.Row, output: dict[str, Any]) -> str | None:
         if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):

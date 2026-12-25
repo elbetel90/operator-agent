@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any, Callable
 
-from . import calls, control, events, lead, leases, memory, people, pilots, prices, research, signals, traces, trust
+from . import calls, control, events, lead, leases, memory, people, pilots, posts, prices, research, signals, traces, trust
 from .clock import VirtualClock
 from .db import Database
 from .executor import Executor
@@ -209,6 +209,8 @@ class Operator:
                 key += f"|{event.get('key')}"
             if events.ingest(db, {"type": "follow_up_due", "prospect": r["person"], "number": number, "key": key}, self.clock.iso()):
                 started.append(r["person"])
+        if self.services.posts and (post := posts.begin(db, self.clock.now(), self.clock.iso())):
+            begun.append(post)
         done = {"follow_ups_started": started, "leases_released": gone, "approvals_expired": late, "companies_to_research": research.sweep(db, self.clock), "begun": begun,
                 "owner_told": bool(self.services.people) and self.outbox.notify(db)}
         return {k: v for k, v in done.items() if v} or "nothing to do"

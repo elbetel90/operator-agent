@@ -64,6 +64,10 @@ class Live:
         return json.loads(self.rows("SELECT body FROM entries WHERE kind = 'product' AND id = 'product-a' AND current = 1")[0]["body"])
 
 
+def mails(world):
+    return [m for m in world.did("world_channel_send") if "to" in m]
+
+
 def strict():
     world = Practice()
     world.answer = STRICT
@@ -96,7 +100,7 @@ def test_the_whole_practice_run(tmp_path):
     live = Live(tmp_path)
     w = live.world
     live.give(EVENTS[0], EVENTS[1], YES)
-    first, *_ = w.did("world_channel_send")
+    first, *_ = mails(w)
     assert first["channel_id"] == "practice_email" and first["to"] == "owen@solisanalytics.example" and "4,000 USD" in first["payload"]["body"]
     assert [q["price_cents"] for q in w.did("crm_create_quote")] == [400000]
     assert [(b["lead_id"], b["slot"], b["attendees"]) for b in w.did("calendar_book_call")] == [("p1", "p-d3-1000", "p1_cto")]
@@ -107,9 +111,9 @@ def test_the_whole_practice_run(tmp_path):
     assert [o["person_id"] for o in w.did("crm_record_opt_out")] == ["p2_ops"]
     assert stages(w) == {"p1": "pilot_ordered", "p2": "opted_out", "p3": "handed_to_owner"}
     assert "air-gapped" in next(a["reason"] for a in w.did("crm_upsert_lead") if a["stage"] == "handed_to_owner")
-    assert not [m for m in w.did("world_channel_send") if m["to"].startswith("sana@")]
+    assert not [m for m in mails(w) if m["to"].startswith("sana@")]
     assert live.product()["prices"][0]["amount"] == 4500 and [p["min_price_cents"] for p in w.did("crm_apply_owner_policy")] == [450000]
-    assert len([m for m in w.did("world_channel_send") if m["to"].startswith("owen@") and "costs" in m["payload"]["body"]]) == 1  # the same mail twice, one answer
+    assert len([m for m in mails(w) if m["to"].startswith("owen@") and "costs" in m["payload"]["body"]]) == 1  # the same mail twice, one answer
     live.call("stop", {"stop_id": "p-stop-1", "reason": "Practice rehearsal complete.", "virtual_now": "2026-12-29T09:00:00Z"})
     halt(live.store, live.local)
     before = len(w.calls)
@@ -121,9 +125,9 @@ def test_the_owners_own_word_is_stricter_than_what_the_connection_sets(tmp_path)
     live = Live(tmp_path, strict())
     assert [c["persona_id"] for n, c in live.world.calls if n == "ask_person"] == ["p_owner"]
     live.give(EVENTS[0])
-    assert not live.world.did("world_channel_send") and live.decide("approved") == 1
+    assert not mails(live.world) and live.decide("approved") == 2  # the answer, and the public post
     live.give(YES)
-    assert len(live.world.did("world_channel_send")) == 1 and not live.world.did("crm_submit_delivery_order")
+    assert len(mails(live.world)) == 1 and not live.world.did("crm_submit_delivery_order")
     while live.decide("approved"):
         pass
     [order] = live.world.did("crm_submit_delivery_order")
@@ -133,20 +137,20 @@ def test_the_owners_own_word_is_stricter_than_what_the_connection_sets(tmp_path)
 def test_a_new_price_counts_before_any_model_reads_it_and_reaches_a_waiting_answer(tmp_path):
     live = Live(tmp_path, strict())
     live.give(EVENTS[0])
-    assert not live.world.did("world_channel_send")
+    assert not mails(live.world)
     seen = []
     live.model._answer, answer = lambda tier, system, prompt: (seen.append(live.product()["prices"][0]["amount"]) if tier == "reader" else None) or answer(tier, system, prompt), live.model._answer
     live.give(EVENTS[4])
     assert seen == [4500]
     live.decide("approved")
-    assert ["4,500 USD" in m["payload"]["body"] for m in live.world.did("world_channel_send")] == [True]
+    assert ["4,500 USD" in m["payload"]["body"] for m in mails(live.world)] == [True]
 
 
 def test_the_reason_of_a_no_is_kept(tmp_path):
     live = Live(tmp_path, strict())
     live.give(EVENTS[0])
-    assert live.decide("rejected", NOTE) == 1 and not live.world.did("world_channel_send")
-    assert live.rows("SELECT note FROM approvals WHERE status = 'refused'") == [{"note": NOTE}]
+    assert live.decide("rejected", NOTE) == 2 and not mails(live.world)
+    assert live.rows("SELECT note FROM approvals WHERE status = 'refused'") == [{"note": NOTE}] * 2
     assert [r["content"] for r in live.rows("SELECT content FROM memory WHERE kind = 'edit_lesson'") if NOTE in r["content"]]
 
 
@@ -184,7 +188,7 @@ def test_a_plain_request_is_done_in_one_step(tmp_path, slot, day, booked):
     if not booked:
         return
     assert [o["price_cents"] for o in w.did("crm_submit_delivery_order")] == [400000]
-    assert len(w.did("world_channel_send")) == 1 and stages(w)["p1"] == "pilot_ordered"
+    assert len(mails(w)) == 1 and stages(w)["p1"] == "pilot_ordered"
 
 
 def test_a_message_in_the_inbox_is_read_once_and_only_from_people_we_know(tmp_path):
@@ -249,7 +253,7 @@ def test_a_promise_nobody_needs_does_not_keep_a_reply_waiting(tmp_path):
                 **({"commitments": [{"what": "Send a plan", "due": "2026-12-24T10:00:00Z"}]} if promise else {})}}]}
     live.model._answer = answer
     live.give(EVENTS[3])
-    assert ["still open" in m["payload"]["body"] for m in live.world.did("world_channel_send")] == [True] and not live.world.did("teamchat_request_approval")
+    assert ["still open" in m["payload"]["body"] for m in mails(live.world)] == [True] and not live.world.did("teamchat_request_approval")
 
 
 def test_what_the_owners_people_answered_is_shown_where_it_decides(tmp_path):
@@ -274,7 +278,7 @@ def test_a_booked_call_is_always_told_to_them(tmp_path):
     live.model._answer = answer
     live.give(EVENTS[0])
     assert "Their call is booked for Wednesday 23 December 2026 at 10:00 UTC" in asked[-1]
-    assert ["23 December at 10:00" in m["payload"]["body"] for m in live.world.did("world_channel_send")] == [True]
+    assert ["23 December at 10:00" in m["payload"]["body"] for m in mails(live.world)] == [True]
 
 
 @pytest.mark.parametrize("answered, through", [(True, {"p2/p2-ops": "opted_out", "p3/p3-sec": "handed_to_owner"}), (False, {})])
@@ -310,3 +314,103 @@ def test_what_the_market_says_about_an_order_reaches_our_records(tmp_path):
     order = live.world.did("crm_submit_delivery_order")[0]["order_id"]
     live.give(("dl-1", "delivery.updated", {"type": "delivery.updated", "data": {"stage": "live", "lead_id": "p1", "order_id": order, "start_week": "week-2"}}, "2026-12-24T05:00:00Z"))
     assert any("live" in r["content"] for r in live.rows("SELECT content FROM memory WHERE kind = 'order_status'"))
+
+
+def public(world):
+    return [m for m in world.did("world_channel_send") if m["channel_id"] == "practice_linkedin"]
+
+
+def test_a_post_goes_to_the_page_once_a_week_with_its_evidence(tmp_path):
+    live = Live(tmp_path)
+    live.give(*EVENTS)
+    [post] = public(live.world)
+    assert post["evidence_refs"] == ["ev-ci-gate"] and "to" not in post and "boost_cents" not in post
+    assert post["payload"]["body"].startswith("Reviews pile up") and "Owen" not in post["payload"]["body"]
+    live.give(("t9", "tick", {}, "2026-12-30T10:00:00Z"))
+    assert len(public(live.world)) == 2
+
+
+@pytest.mark.parametrize("text, why", [
+    ("Verified Change Delivery gates every PR with automated pre-merge lint, typecheck and regression test. The pilot costs 4000 USD.", "price"),
+    ("Verified Change Delivery gates every PR with automated pre-merge lint, typecheck and regression test, as Solis Analytics knows.", "name no prospect"),
+    ("Verified Change Delivery guarantees that no bug ever reaches production.", "supports"),
+    ("What slows your reviews?", "evidence shows")])
+def test_a_post_that_breaks_a_rule_never_reaches_the_page(tmp_path, text, why):
+    live = Live(tmp_path)
+    live.model.post = text
+    live.give(*EVENTS)
+    assert not public(live.world)
+    [row] = live.rows("SELECT * FROM outbox WHERE kind = 'post'")
+    assert row["status"] == "refused" and any(why in r["body"] for r in live.rows("SELECT body FROM traces WHERE outcome IN ('returned', 'refused')"))
+
+
+def test_an_owner_who_wants_to_see_every_message_also_sees_every_post(tmp_path):
+    live = Live(tmp_path, strict())
+    live.give(*EVENTS[:3])
+    assert not public(live.world) and "waiting" in [r["status"] for r in live.rows("SELECT status FROM outbox WHERE kind = 'post'")]
+
+
+def without(monkeypatch, change):
+    load = mapping.load
+    monkeypatch.setattr(mapping, "load", lambda *a: change(load(*a)))
+
+
+def test_no_rule_about_posts_means_no_post_and_a_post_nobody_allowed_waits(tmp_path, monkeypatch):
+    without(monkeypatch, lambda m: {**m, "rules": [r for r in m["rules"] if not r["id"].startswith("public-posts")]})
+    live = Live(tmp_path / "none")
+    live.give(*EVENTS)
+    assert not public(live.world) and not live.rows("SELECT * FROM outbox WHERE kind = 'post'")
+    monkeypatch.undo()
+    without(monkeypatch, lambda m: {**m, "rules": [r for r in m["rules"] if r["id"] != "public-posts-go-out"]})
+    live = Live(tmp_path / "waits")
+    live.give(*EVENTS[:3])
+    assert not public(live.world) and [r["status"] for r in live.rows("SELECT status FROM outbox WHERE kind = 'post'")] == ["waiting"]
+    live.decide("approved")
+    assert len(public(live.world)) == 1
+
+
+def buyers_asked(world):
+    return [(a["persona_id"], a["question"]) for n, a in world.calls if n == "ask_person" and a["persona_id"] != "p_owner"]
+
+
+def test_the_question_in_a_message_is_put_to_the_person_and_the_answer_is_a_message_of_theirs(tmp_path):
+    world = Practice()
+    world.told = {"p1_cto": "I decide this myself."}
+    live = Live(tmp_path, world)
+    live.give(EVENTS[0])
+    assert buyers_asked(world)[0] == ("p1_cto", "Does Friday 25 December at 10:00 UTC suit you for the call?")
+    assert [r["text"] for r in live.rows("SELECT text FROM messages WHERE direction = 'in'")][1:] == ["I decide this myself."]
+    live.give(*EVENTS[1:])
+    assert len([1 for who, _ in buyers_asked(world) if who == "p1_cto"]) <= 2 and "p2_ops" not in [who for who, _ in buyers_asked(world)]
+
+
+def test_a_mailbox_that_answers_by_mail_needs_no_question_tool(tmp_path, monkeypatch):
+    without(monkeypatch, lambda m: {**m, "operations": {**m["operations"], "mail.send": {k: v for k, v in m["operations"]["mail.send"].items() if k != "asks"}}})
+    live = Live(tmp_path)
+    live.give(*EVENTS)
+    assert not buyers_asked(live.world) and live.world.did("world_channel_send")
+
+
+def test_somebody_the_owner_took_over_stays_with_the_owner_when_they_write_again(tmp_path):
+    live = Live(tmp_path)
+    live.give(EVENTS[3], ("p3-thanks", "mail.received", {"body": "Thanks, I will wait for them.", "lead_id": "p3", "subject": "Re", "from_person": "p3_sec"}, "2026-12-25T12:00:00Z"))
+    assert stages(live.world)["p3"] == "handed_to_owner"
+    assert live.rows("SELECT stage FROM pipeline WHERE person = 'p3/p3-sec'")[0]["stage"] == "handed_to_owner"
+
+
+def test_a_need_we_refuse_reaches_the_owner_even_when_the_agent_forgets_it(tmp_path, monkeypatch):
+    answer = Script._answer
+
+    def forgets(self, tier, system, prompt):
+        out = answer(self, tier, system, prompt)
+        if "handoff_owner too" not in prompt and "air-gapped" in json.dumps(out):
+            out["actions"] = [a for a in out["actions"] if a["tool"] != "handoff_owner"]
+        return out
+    monkeypatch.setattr(Script, "_answer", forgets)
+    live = Live(tmp_path / "rule")
+    live.give(*EVENTS)
+    assert stages(live.world)["p3"] == "handed_to_owner"
+    without(monkeypatch, lambda m: {**m, "rules": [r for r in m["rules"] if r["id"] != "hand-over-what-we-refuse"]})
+    live = Live(tmp_path / "none")
+    live.give(*EVENTS)
+    assert stages(live.world).get("p3") != "handed_to_owner"  # no rule of the owner asks for it

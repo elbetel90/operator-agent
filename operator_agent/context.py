@@ -167,7 +167,7 @@ def _offer(s: Scope) -> list[Item]:
         lines += [f"The owner approved {d['percent']:g}% off {x['purpose']} for this person. Their price is {x['amount'] * (1 - d['percent'] / 100):g} {x['currency']}."
                   for d in {(d["percent"], d["purpose"]): d for d in prices.discounts(s.db, s.person, s.company, [p])}.values() for x in p["prices"] if d["purpose"] in (None, x["purpose"])]
         lines += [*p["terms"], f"Lead time: {p['lead_time']}.", "It does not: " + " ".join(d["text"] for d in p["does_not"])]
-        lines += [f"[{e['id']}] {e['claim']} Measured: {e['measured']}. Limit: {e['limits']}" for e in p["evidence"]]
+        lines += [f"[{e['id']}] {e['claim']} Measured: {e['measured']}." + (f" Limit: {e['limits']}" if e["limits"] != claims.NO_LIMIT else "") for e in p["evidence"]]
         lines += ["Known weaknesses: " + " ".join(g["text"] for g in p["known_gaps"])] if p["known_gaps"] else []
         lines += [f"If they say \"{o['objection']}\": {o['answer']}" for o in p["objections"]]
         out.append(Item("\n".join(lines), p["ref"]))  # links to files stay in our records
@@ -184,6 +184,11 @@ def _voice(s: Scope) -> list[Item]:
         return []
     v = s.owner["voice"]
     return [Item(f"Signature: {v['signature']}. Tone: {'; '.join(v['tone'])}.", s.owner["ref"])]
+
+
+def _posts(s: Scope) -> list[Item]:
+    rows = s.db.execute("SELECT id, text FROM outbox WHERE kind = 'post' AND status = 'sent' ORDER BY id DESC").fetchall()
+    return [Item(f"Posted before: {r['text']}", f"outbox:{r['id']}", True) for r in rows]
 
 
 def _thread(s: Scope) -> list[Item]:
@@ -210,7 +215,8 @@ def _progress(s: Scope) -> list[Item]:
 
 
 def _answers(s: Scope) -> list[Item]:
-    return [Item(f"We asked {q['to']}: {q['question']} " + (f"They said: {q['answer']}" if q["answer"] else "No answer yet."), q["key"]) for q in reversed(lead.questions(s.db))]
+    roles = {p["id"]: f" ({p['role']})" for p in s.owner["people"]} if s.owner else {}
+    return [Item(f"We asked {q['to']}{roles.get(q['to'], '')}: {q['question']} " + (f"They said: {q['answer']}" if q["answer"] else "No answer yet."), q["key"]) for q in reversed(lead.questions(s.db))]
 
 
 def _signed_terms(s: Scope) -> list[Item]:
@@ -235,7 +241,7 @@ READERS: dict[str, Callable[[Scope], list[Item]]] = {
     "edit_lessons": _remembered("work", "edit_lesson"), "thread": _thread, "commitments": _commitments,
     "calendar": _calendar, "progress": _progress, "answers": _answers,
     "owner_people": lambda s: [Item(*x) for x in lead.shown_people(s.db)], "forecasts": lambda s: [Item(*x) for x in lead.shown_forecasts(s.db)], "signed_terms": _signed_terms, "channel": _channel,
-    "order_status": _order_status,
+    "order_status": _order_status, "posts": _posts,
 }
 
 

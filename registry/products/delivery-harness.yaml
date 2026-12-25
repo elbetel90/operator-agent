@@ -85,5 +85,5 @@ channel:
   fields: {order_id: pilot.id, client_name: prospect.company, request_text: pilot.scope}
 capacity: {count: 2, per: at_once}
 lead_time: 10 working days
-agents: [research, outreach, conversation, pilot]
+agents: [research, outreach, conversation, pilot, publisher]
 lineage: {changed_by: owner, why: "First version. Prices from decision 1; evidence and gaps from the Week 2 repository at commit 3c50e85."}

@@ -268,7 +268,7 @@ class Run:
             raise ValueError(missing)
         event: dict[str, Any] = {"type": kind, "key": id, "at": at, "channel": "console" if kind in mapping.CONSOLE else "world"}
         if kind == "reply":
-            if how.get("known_only") and not (e.get("their_person") and self._ours("person", e["their_person"])) or how.get("known_only") and self._heard(id, e):
+            if how.get("known_only") and not (e.get("their_person") and self._ours("person", e["their_person"])) or how.get("known_only") and self._heard(self._ours("person", e["their_person"]), e["text"]):
                 return
             with self.database.write() as db:
                 event |= {"prospect": services.meet(db, e.get("address"), e.get("their_person"), e.get("their_company")), "text": str(e["text"])}
@@ -345,11 +345,11 @@ class Run:
                 found += self.op.ingest({"type": "owner_decision", "channel": "console", "key": f"decided|{ours}", "approval": int(ours), "decision": choice})
         return found
 
-    def _heard(self, id: str, e: dict[str, Any]) -> bool:
+    def _heard(self, person: str | None, text: Any) -> bool:
         """The same words came by the other way already."""
         with self.database.read() as db:
-            old = [r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in'", (self._ours("person", e["their_person"]),))]
-        words = " ".join(str(e["text"]).split()).lower()
+            old = [r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in'", (person,))]
+        words = " ".join(str(text).split()).lower()
         return any(words in " ".join(t.split()).lower() for t in old)
 
     def _ours(self, place: str, theirs: Any) -> str | None:
@@ -379,7 +379,20 @@ class Run:
         return found
 
     def answers(self) -> int:
-        """Answers of the owner's people that came back with the question itself."""
+        """Answers that came back with the question itself."""
+        return self._theirs() + self._peoples()
+
+    def _theirs(self) -> int:
+        """What prospects said to a question put to them. The same words again tell us nothing new."""
+        with self.database.read() as db:
+            said = [(r["name"], json.loads(r["body"])) for r in db.execute("SELECT * FROM state WHERE name LIKE 'heard|%' ORDER BY rowid").fetchall()]
+        new = sum(self.op.ingest({"type": "reply", "channel": "world", "key": name, "prospect": b["person"], "text": b["text"]}) for name, b in said if not self._heard(b["person"], b["text"]))
+        with self.database.write() as db:
+            db.executemany("DELETE FROM state WHERE name = ?", [(name,) for name, _ in said])
+        return new
+
+    def _peoples(self) -> int:
+        """Answers of the owner's people."""
         with self.database.read() as db:
             said = [(r["name"], json.loads(r["body"])) for r in db.execute("SELECT * FROM state WHERE name LIKE 'said|%' ORDER BY rowid").fetchall()]
         said = self._owners_words(said)

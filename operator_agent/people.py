@@ -15,6 +15,7 @@ STARTED = ("first_message", "follow_up", "update")  # messages we start; a reply
 MESSAGES = (*STARTED, "reply")
 OPEN_STAGES = ("found", "qualified", "contacted", "in_conversation", "referred")  # we still have a next step to take
 DONE = ("call_booked", "pilot_agreed", "pilot_ordered")  # a message from them does not undo these
+KEPT = (*DONE, "handed_to_owner")
 OPT_OUT, DECLINE, FREQUENCY, CONTACT = "opt_out_check", "decline_check", "frequency_check", "contact_check"
 
 
@@ -173,11 +174,13 @@ def record_handoff(db: sqlite3.Connection, person: str, at: str) -> None:
 
 
 def wrote_to_us(db: sqlite3.Connection, person: str, at: str) -> None:
-    """A message reopens a prospect who went quiet or said no, and ends the planned follow-ups. Whoever writes first gets a record."""
+    """A message reopens a prospect who went quiet or said no, and ends the planned follow-ups. Whoever writes first gets a record.
+
+    Somebody the owner has taken over stays with the owner, also when we answer them."""
     company = person.split("/")[0]
     known = db.execute("SELECT product FROM pipeline WHERE company = ? AND product IS NOT NULL ORDER BY updated_at DESC", (company,)).fetchone()
     live = [p["id"] for p in store.entries(db, "product") if p["status"] == "live"]
     product = known["product"] if known else live[0] if len(live) == 1 else None  # with one product on sale it can only be about that one
     db.execute("INSERT OR IGNORE INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,?,'found',?)", (person, company, product, at))
     db.execute(f"UPDATE pipeline SET next_step = 'answer', next_at = NULL, follow_ups = 0, updated_at = ?, stage = 'in_conversation' "
-               f"WHERE person = ? AND stage NOT IN ({','.join('?' * len(DONE))})", (at, person, *DONE))
+               f"WHERE person = ? AND stage NOT IN ({','.join('?' * len(KEPT))})", (at, person, *KEPT))

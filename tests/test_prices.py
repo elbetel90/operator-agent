@@ -126,8 +126,17 @@ def test_a_waiting_request_may_be_named_when_it_was_passed_on(db):
 
 @pytest.mark.parametrize("text, fine", [
     ("That is within your 1,900 USD written budget.", True), ("The pilot is 2,000 USD and your budget is 1,900 USD.", True),
-    ("That is within your 1,700 USD budget.", False), ("That is 1,900 USD.", False), ("Your 1,000 USD budget is enough.", False)])
+    ("That is within your 1,700 USD budget.", False), ("That is 1,900 USD.", False), ("Your 1,000 USD budget is enough.", False),
+    ("The pilot is 2,000 USD, and you sign pilots up to 1,900 USD yourself.", True), ("That is within the 1,900 USD you can approve.", True), ("It is inside your 1,900 USD limit.", True),
+    ("You sign pilots up to 1,800 USD yourself.", False), ("You can approve the pilot at 1,900 USD.", False), ("You can sign the pilot now, it is 1,900 USD.", False)])
 def test_their_own_budget_is_not_our_price(db, text, fine):
     db.execute("INSERT INTO messages (id, person, direction, text, at) VALUES ('in-1', 'acme/ann', 'in', 'Our budget is 1,900 USD, and mine alone 1,000 USD.', ?)", (NOW,))
     f = check(db, text)
     assert (not f.ask and not f.wrong) is fine
+
+
+@pytest.mark.parametrize("text, amounts", [
+    ("The pilot price stays as it is, and the call is on Wednesday 23 December 2026.", []), ("The price holds until December 31, 2026.", []), ("The price is from 2026-12-23.", []),
+    ("The price is 2,000 from 23 December 2026.", [2000]), ("The price in May 1,900 was lower.", [1900]), ("The price is 2026.", [2026]), ("We may charge 25 for it.", [25])])
+def test_a_date_beside_a_price_word_is_no_price(text, amounts):
+    assert [value for *_, value, _ in prices._amounts(text)] == amounts

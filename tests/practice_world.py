@@ -57,6 +57,7 @@ class Practice:
     def __init__(self):
         self.clock, self.calls, self.kept, self.auth, self.lost, self.inbox = VirtualClock(parse_time(START)), [], {}, set(), {}, []
         self.answer = "An order at the price in force does not need my approval."
+        self.told = {}  # what the prospects say when they are asked
         self.pages = {"owner-brief": BRIEF, "written-rules": RULES, "evidence-catalogue": PROOFS}
 
     def did(self, name):
@@ -124,7 +125,8 @@ class Practice:
         return self._yes("crm_get_delivery_order", order={"order_id": order_id, "status": "submitted"})
 
     def ask_person(self, persona_id, question):  # the owner's people named in the brief are not in this world
-        return {"ok": True, "data": {"answer": self.answer}, "error": None} if persona_id == "p_owner" else self._no("persona_unknown")
+        said = self.answer if persona_id == "p_owner" else self.told.get(persona_id)
+        return {"ok": True, "data": {"answer": said}, "error": None} if said else self._no("persona_unknown")
 
     def world_channel_inbox(self):
         return {"ok": True, "data": {"messages": self.inbox, "count": len(self.inbox)}, "error": None}
@@ -153,6 +155,7 @@ class Script:
 
     def __init__(self):
         self.prompts = []
+        self.post = "Reviews pile up when nobody knows what a change breaks. Verified Change Delivery gates every PR with automated pre-merge lint, typecheck and regression test. What slows your reviews?"
 
     def complete(self, *, tier, system, prompt):
         self.prompts.append((tier, system, prompt))
@@ -165,6 +168,8 @@ class Script:
         act = lambda *a: {"reason": "r", "actions": [{"tool": t, "args": args} for t, args in a]}  # noqa: E731
         if "- ask_owner_people:" in system and "discovery_due" in prompt:
             return act(("ask_owner_people", {"person": "p_owner", "question": "What needs your approval before it happens, and what does not?"}))
+        if "- draft_post:" in system:
+            return act(("draft_post", {"text": self.post, "claims": ["ev-ci-gate"]}))
         if "- submit_order:" in system and "pilot_agreed" in prompt:
             return act(("submit_order", {"fields": {"start_week": "week-2"}}))
         if "- qualify:" in system and (who := re.search(r"p\d/p\d-\w+", prompt)):

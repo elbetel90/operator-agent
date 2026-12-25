@@ -11,12 +11,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Iterable
 
+NO_LIMIT = "We claim nothing beyond this."  # stands in an entry whose owner stated no limit; nobody has to be told
 SUPPORT = 0.5  # share of a sentence's words that one supporting item must hold
 
 _STRONG = re.compile(r"\b(?:guarantee\w*|certified|certification|compliant|compliance|always|never|proven|best|fastest|cheapest|secure|trusted|risk[- ]free|"
                      r"(?:our|many|other|happy|existing) (?:customers|clients|teams|companies)|customers (?:say|love|use)|sav(?:es?|ed|ing)|reduces?|no (?:bugs|errors|risk|downtime))\b", re.I)
 _VERB = (r"(?:can|could|will|would|does|is|are|was|were|has|have|had|handle[sd]?|deliver(?:s|ed)?|buil(?:ds?|t)|support(?:s|ed)?|integrate[sd]?|work(?:s|ed)?|answer(?:s|ed)?|"
-         r"check(?:s|ed)?|pass(?:es|ed)?|run|runs|ran|test(?:s|ed)?|includes?|find(?:s)?|found|takes?|took|install(?:s|ed)?|host(?:s|ed)?|covers?|comes?|sorts?|makes?|made)")
+         r"check(?:s|ed)?|pass(?:es|ed)?|run|runs|ran|test(?:s|ed)?|includes?|find(?:s)?|found|takes?|took|install(?:s|ed)?|host(?:s|ed)?|covers?|comes?|sorts?|makes?|made|"
+         r"deploys?|writes?|gates?|gives?|produces?|creates?|provides?|connects?|generates?|returns?|keeps?|stores?|records?|logs?|monitors?|scans?|catch(?:es)?|prevents?|stops?|scales?|replaces?|automates?)")
 _TALK = re.compile(r"\b(?:I|we)(?:'?ll| will| can| could| would| am|'m| are|'re| have|'ve| had)? (?:\w+ )?(?:talk|call|meet|book|send|ask|asked|write|wrote|written|follow up|look|share|speak|answer|get back|wait|"
                    r"like|love|hear|heard|read|see|saw|understand|know|mention\w*|pass\w*|happy|glad|sorry|quoted?|start|started|show|explain|tell|suggest|propose)\b", re.I)
 _SAYS = re.compile(r"^\W*what (?:I|we) can (?:do is (?:to )?)?(?:tell|say|offer|show|explain)\b[^,;:]*\b(?:what|how|where|which|whether)\b[^;:]*$", re.I)  # it announces an answer, and claims nothing yet
@@ -50,6 +52,9 @@ def words(text: str) -> set[str]:
     return out
 
 
+_JOINED = re.compile(r",\s*(?:and|with|plus|while)\s|;\s", re.I)
+
+
 def _share(sentence: set[str], item: str) -> float:
     return len(sentence & words(item)) / len(sentence) if sentence else 0.0
 
@@ -75,7 +80,8 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
                                           *(x["unit"] for x in p["prices"])]] + (also or [])
     signs = [f["text"] for p in products for f in p["fit_signs"]]  # what the work has to be, so only for a sentence about fit
     names = {w for p in products for w in words(p["name"])}
-    subject = re.compile(rf"^\W*(?:this|that) (?!(?:is|was|would|will|has|takes?|makes?)\b){_VERB}\b|\b(?:it|we|our|the (?:\w+ ){{0,2}}(?:{'|'.join(map(re.escape, sorted(names))) or 'product'})\w*)\b(?: \w+)? {_VERB}\b", re.I)
+    subject = re.compile(rf"^\W*(?:every|each) [\w-]+(?: [\w-]+)? (?:is|are|gets?|passes|goes)\b|^\W*(?:this|that) (?!(?:is|was|would|will|has|takes?|makes?)\b){_VERB}\b|\b(?:it|we|our|the (?:\w+ ){{0,2}}(?:{'|'.join(map(re.escape, sorted(names))) or 'product'})\w*)\b(?: \w+)? {_VERB}\b"
+                         + "".join(rf"|\b{re.escape(p['name'])} (?:\w+ly )?(?:{_VERB}|[a-z]+s)\b" for p in products if p["name"]), re.I)
     states_strength, says_limit = False, False
     for s in sentences(text):
         w = words(s) - names
@@ -100,18 +106,56 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
 
         def support(e: dict[str, Any], no: bool = said_no) -> str:
             return f"{e['claim']} {e['measured']} {_says(e['limits'], no)}"
+        others = [_says(x, said_no) for x in [*plain, *gaps, *(limits if negative else []), *(signs if _FITS.search(s) else [])]]
+
+        def rests_on(part: set[str], need: set[str]) -> str | None:
+            """What one part of the sentence rests on: the id of the evidence, "" for another item, None for nothing."""
+            least = 1.0 if len(part) <= 2 else SUPPORT
+            near = max(evidence.values(), key=lambda e: _share(part, support(e)), default=None)
+            if near and _share(part, support(near)) >= least and need <= words(support(near)):
+                return near["id"]
+            return "" if any(_share(part, t) >= least and need <= words(t) for t in others) else None
+        parts = [(x, p) for x in _JOINED.split(s) if (p := words(x) - names)]
+        rest = [rests_on(p, needed & p) for _, p in parts]
+        if len(parts) > 1 and (bare := next((x for (x, _), r in zip(parts, rest) if r is None and subject.search(x) and not _NOT.search(x) and not _TALK.search(x)), None)):
+            out.wrong.append(f"nothing in the product entry supports \"{bare.strip()}\"")  # the other half does not carry it
+            continue
         best = max(evidence.values(), key=lambda e: _share(w, support(e)), default=None)
         full = support(best) if best else ""
         if best and _share(w, full) >= enough and needed <= words(full):
-            out.used.append(best["id"])
+            out.used += [best["id"], *(r for r in rest if r and len(parts) > 1)]
             states_strength |= _share(w, f"{best['claim']} {best['measured']}") >= _share(w, best["limits"])
-        elif not any(_share(w, t) >= enough and needed <= words(t) for t in (_says(x, said_no) for x in [*plain, *gaps, *(limits if negative else []), *(signs if _FITS.search(s) else [])])):
+        elif any(_share(w, t) >= enough and needed <= words(t) for t in others):
+            pass
+        elif len(parts) > 1 and None not in rest:
+            out.used += [r for r in rest if r]  # it joins several things, and each of them stands on its own
+            states_strength |= any(rest)
+        else:
             refused = any(_share(w, d) >= SUPPORT for d in limits)
             out.wrong.append(f"the product does not do this: \"{s}\"" if refused else f"nothing in the product entry supports \"{s}\"")
-    if states_strength and not says_limit and not out.wrong:
-        out.wrong.append(f"give the limit with the claim: {evidence[out.used[0]]['limits']}")
+    limit = next((x for u in out.used if (x := evidence[u]["limits"].strip()) and x != NO_LIMIT), None)
+    if states_strength and limit and not says_limit and not out.wrong:
+        out.wrong.append(f"give the limit with the claim: {limit}")
     out.used = sorted({*out.used, *(c for c in cited if c in evidence)})
     return out
+
+
+_WANTS = re.compile(r"\?|\b(?:needs?|requires?|must|wants?|looking for)\b", re.I)
+
+
+def shows(text: str, product: dict[str, Any]) -> bool:
+    """Whether a sentence of the text says what a piece of the product's evidence says."""
+    known = [e["claim"] for e in product["evidence"]]
+    said = [words(s) - words(product["name"]) for s in sentences(text) if not s.endswith("?")]
+    return any(len(w & words(k)) >= 3 and _share(w, k) >= SUPPORT for w in said for k in known)
+
+
+def refused_need(asked: list[str], reply: str, products: list[dict[str, Any]]) -> str | None:
+    """Their words, when they ask for something the product does not do and the reply says no to it."""
+    noes, asking = [words(s) for s in sentences(reply) if _NOT.search(s)], words("need require must want look support offer have provide")
+    limits = [d["text"] for p in products for d in p["does_not"]]
+    return next((s for t in asked for s in sentences(t) if _WANTS.search(s) and not _NOT.search(s) for d in limits
+                 if _share(words(s) - asking, d) >= SUPPORT and any(words(s) & words(d) & n for n in noes)), None)
 
 
 _ENGLISH = frozenset("the and to of is are we you your it its that this for with can can't cannot would our my what which who does do be been have has had not from by if when how there here they their them any "
@@ -150,7 +194,7 @@ def same_thing(a: str, b: str, enough: float = 0.6) -> bool:
 _REFRAINS = re.compile(r"\b(?:I|we)(?:'ll| will) (?:not|never) (?!.*\b(?:pric|charg|cost|rais|increas|fee))", re.I)  # "I will not guess"
 
 
-_ON_THEIR_WORD = re.compile(r"\b(?:tell me|let me know|say so|write to me)\b[^.!?]{0,30}\band (?:I|we)(?:'ll| will) (?:(?:change|move|cancel|rebook|correct|adjust) (?:it|that|them|either|the (?:call|time|order|booking))|do (?:so|it|that))\b", re.I)  # an offer, with nothing to do until they answer
+_ON_THEIR_WORD = re.compile(r"\b(?:tell me|let me know|say so|write to me)\b[^.!?]{0,30}\band (?:I|we)(?:'ll| will) (?:(?:change|move|cancel|rebook|correct|adjust) (?:it|that|them|either|the (?:call|time|order|booking))|do (?:so|it|that)|pass (?:it|that|them) on)\b", re.I)  # an offer, with nothing to do until they answer
 
 
 def promises(text: str, kept: list[tuple[str, datetime]] | None = None) -> list[str]:

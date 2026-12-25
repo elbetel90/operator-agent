@@ -12,13 +12,13 @@ import yaml
 PATH = Path(__file__).resolve().parents[2] / "connections" / "simhours.yaml"
 OPERATIONS = ("directory.list", "mail.send", "mail.find", "calendar.free", "calendar.send", "calendar.find", "orders.send", "orders.find", "orders.status",
               "pipeline.put", "approvals.put", "people.question", "people.report", "people.notice", "people.pilot_order", "people.find")
-MAY = ("approvals.status",)  # a world may lack these, and nothing waits for them
+MAY = ("approvals.status", "posts.send", "posts.find")  # a world may lack these, and nothing waits for them
 LOCAL_OK = {"directory.list", "mail.find", "calendar.find", "orders.find", "orders.status", "approvals.put", "people.find", "people.report", "people.notice"}
 KEYS = {"tool", "args", "id", "list", "fields", "values", "where", "refused", "repeat_safe", "only", "said", "next", "refused_when",
-        "before", "kinds", "join", "take", "times", "per", "rank", "reasons", "decided", "most", "every", "harmless", "instead"}
+        "before", "kinds", "join", "take", "times", "per", "rank", "reasons", "decided", "most", "every", "harmless", "instead", "asks", "limit"}
 SMALL = {"tool", "args", "when", "each", "values", "refused", "refused_when", "most"}  # what a call in `before` may have
 FOUND = {"tool", "args", "list", "where", "value", "take"}
-SENDS = {"mail": ("mail.send",), "calendar": ("calendar.send",), "orders": ("orders.send",), "people": ("people.question", "people.report", "people.notice", "people.pilot_order")}
+SENDS = {"mail": ("mail.send",), "calendar": ("calendar.send",), "orders": ("orders.send",), "people": ("people.question", "people.report", "people.notice", "people.pilot_order"), "posts": ("posts.send",)}
 NEEDS = {"reply": {"address", "text"}, "owner_says": {"text"}, "owner_decision": {"decision"}, "people_answer": {"text"}, "order_update": {"order", "state"}, "owner_sets": {"text"}, "ignore": set()}
 CONSOLE = {"owner_says", "owner_sets", "owner_decision", "order_update"}  # these come from the owner, because the map says that their kind does
 LOCAL = "local"
@@ -166,8 +166,12 @@ def problems(m: Any, tools: list[dict[str, Any]] | None = None) -> list[str]:
                     pattern(f"{name}: take {field}", text)
             if op.get("times"):
                 pattern(f"{name}: times", op["times"].get("pattern"), "day", "hour", "minute")
-    if ops.get("approvals.status"):
-        tool("approvals.status", ops["approvals.status"])
+            if op.get("asks"):
+                tool(f"{name}: asks", op["asks"])
+    for name in MAY:
+        if isinstance(ops.get(name), dict):
+            out += [f"{name}: no such setting {k!r}" for k in sorted(set(ops[name]) - KEYS)]
+            tool(name, ops[name])
     for name, f in (m.get("found") or {}).items():
         tool(f"found: {name}", f)
         out += [f"found: {name}: no such setting {k!r}" for k in sorted(set(f) - FOUND)] + ([] if "value" in f else [f"found: {name}: has no 'value'"])

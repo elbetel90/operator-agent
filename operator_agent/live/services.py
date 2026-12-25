@@ -109,7 +109,8 @@ class Door:
                         traces.write(db, datetime.now().astimezone(), outcome="not_noted", what=b["tool"], key=values["key"], why=str(e)[:200], tell=True)
 
     def op(self, name: str) -> Any:
-        return self.map["operations"][name]
+        ops = self.map["operations"]
+        return ops.get(name, LOCAL) if name.endswith(".find") else ops[name]
 
     def address(self, person: str | None) -> str | None:
         with self.database.read() as db:
@@ -163,7 +164,29 @@ class Sender:
             body = self.door.call(op, {**values, "id": answered_by})
         if op.get("instead") and answered_by is None and to == self.door.found().get(op["instead"]):
             answered_by = to
-        return self._done(key, pick(body, op.get("id")) or key, pick(body, op.get("said")), to, asked=text, by=answered_by)
+        theirs = self._done(key, pick(body, op.get("id")) or key, pick(body, op.get("said")), to, asked=text, by=answered_by)
+        if op.get("asks"):
+            self._ask(op["asks"], values)
+        return theirs
+
+    def _ask(self, op: dict[str, Any], values: dict[str, Any]) -> None:
+        """In some worlds a person answers a question only when it is put to them with another tool. The message has passed every guard
+        and is sent, so this puts the question it ends with. What they say comes in like any message of theirs."""
+        found, name = re.findall(r"[^.!?\n]+\?", values["text"]), f"asks|{values['id']}"
+        with self.door.database.write() as db:
+            row = db.execute("SELECT body FROM state WHERE name = ?", (name,)).fetchone()
+            put = json.loads(row["body"]) if row else []
+            if not found or values["key"] in put or len(put) >= op.get("limit", 1):
+                return
+            db.execute("INSERT INTO state (name, body) VALUES (?,?) ON CONFLICT (name) DO UPDATE SET body = excluded.body", (name, json.dumps([*put, values["key"]])))
+        try:
+            said = pick(self.door.call(op, {**values, "question": found[-1].strip()}), op.get("said"))
+        except (ServiceError, Taken) as e:  # the message itself has gone out; they may still write
+            logger.warning("a question was not put: %s", e)
+            return
+        if said:
+            with self.door.database.write() as db:
+                db.execute("INSERT OR IGNORE INTO state (name, body) VALUES (?,?)", (f"heard|{values['key']}", json.dumps({"person": values["id"], "text": str(said)})))
 
     def find(self, key: str) -> Any | None:
         """Our own note that it went through, or theirs. None also when they treat the same key as one call: then we may send again."""
@@ -293,7 +316,8 @@ class Board:
 
 
 def services(door: Door) -> Services:
-    return Services(mail=Sender(door, "mail"), orders=Orders(door), calendar=Calendar(door), pipeline=Board(door, "pipeline"), approvals=Board(door, "approvals"), people=OwnersSide(door))
+    return Services(mail=Sender(door, "mail"), orders=Orders(door), calendar=Calendar(door), pipeline=Board(door, "pipeline"), approvals=Board(door, "approvals"), people=OwnersSide(door),
+                    posts=Sender(door, "posts") if door.map["operations"].get("posts.send") else None)
 
 
 # Who is who

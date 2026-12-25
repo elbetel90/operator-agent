@@ -9,10 +9,9 @@ import re
 from copy import deepcopy
 from typing import Any
 
+from ..claims import NO_LIMIT
 from .mapping import pick
 from .services import Door
-
-NO_MORE = "We claim nothing beyond this."
 
 
 def fetch(door: Door) -> dict[str, dict[str, str]]:
@@ -41,7 +40,7 @@ def _proofs(door: Door, pages: dict[str, dict[str, str]]) -> tuple[list[dict[str
     proofs, day = [], page["updated"][:10] if re.match(r"\d{4}-\d\d-\d\d", page["updated"]) else door.begun.date().isoformat()
     for line in page["text"].splitlines():
         if found := re.search(how["line"], line):
-            claim, limit = found["claim"].strip(), NO_MORE
+            claim, limit = found["claim"].strip(), NO_LIMIT
             if (cut := how.get("limits")) and (stated := re.search(cut, claim)):
                 claim, limit = claim[:stated.start()].strip(), stated[1].strip()
             proofs.append({"id": found["id"], "claim": claim, "file": f"{how['page']}#{found['id']}", "measured": "as the owner's page states it", "measured_at": day, "limits": limit})

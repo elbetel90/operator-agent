@@ -13,7 +13,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import actions, calls, claims, control, lead, memory, people, pilots, policy, prices, signals, traces
+from . import actions, calls, claims, control, lead, memory, people, pilots, policy, posts, prices, signals, traces
 from .clock import VirtualClock, parse_duration, parse_time
 from .db import Database
 from .parts import TOOLS as ALL_TOOLS
@@ -24,11 +24,12 @@ MAX_REDRAFTS = 3
 TRUSTED = {"first_message", "new_template", "reply"}  # what the owner can stop approving one by one
 OPEN = ("waiting", "approved", "held")
 MESSAGES = {"draft_message", "draft_reply", "draft_update"}
-TOOLS = MESSAGES | {"submit_order"}
+TOOLS = MESSAGES | {"submit_order", "draft_post"}
 PRICE_SWITCH, KEY_SWITCH, TERMS_SWITCH = "send_time_price_recheck", "outbox_dedupe_and_sweep_lease", "order_uses_agreed_terms"
 CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH = "claim_check", "promise_check", "identity_check", "leak_check"
 LABEL_SWITCH, PASSED_SWITCH, LANGUAGE_SWITCH = "untrusted_block_and_owner_label", "passed_on_check", "language_check"
-NOTES = {"question": "ask_owner_people", "report": "report_owner", "call": "book_call", "notice": None}  # rows that are no message to a prospect, and their action
+NOTES = {"question": "ask_owner_people", "report": "report_owner", "call": "book_call", "notice": None, "post": "publish_post"}  # rows that are no message to a prospect, and their action
+NEWS = ("book_call", "agree_pilot", "handoff_owner", "contact_referred")
 ASKED_ONCE = ("follow_up", "update")  # stale by the time the owner is back; anything else is asked a second time
 NOT_OURS = ("opt_out", "decline", "they_wrote", "handoff", "contact", "policy", "call_gone")  # refusals after which nobody has to take over
 
@@ -72,11 +73,13 @@ class Outbox:
         origin = event.get("origin") or {"type": event["type"], "key": event.get("key"), "number": event.get("number")}
         if tool == "submit_order":
             built, problem = self._order(db, args, company)
+        elif tool == "draft_post":
+            built, problem = {"kind": "post", "key": f"post|{origin['key']}", "text": claims.sign(args["text"], self._owner(db)), "body": json.dumps(args), "edited": 0, "product": posts.about(db, int(origin.get("number") or 1))}, None
         else:
             built, problem = self._message(db, origin, tool, args, person)
         if problem:
             return None, problem
-        block = people.may_not(db, person, built["kind"], self.guards_off) if tool != "submit_order" else None
+        block = people.may_not(db, person, built["kind"], self.guards_off) if tool in MESSAGES else None
         if block and block[0] == "contact":  # no row: the same message is welcome once the prospect is qualified
             return None, block[1]
         if KEY_SWITCH in self.guards_off:
@@ -261,23 +264,44 @@ class Outbox:
         return self._set(db, row, "waiting", kind=kind)
 
     def _settle_note(self, db: sqlite3.Connection, row: sqlite3.Row, product: dict[str, Any] | None) -> str:
-        """A call, or words to the owner's side. No text guard applies: a prospect never sees them."""
+        """A call, a public post, or words to the owner's side, which no prospect ever sees."""
         if row["kind"] == "call":
             if block := people.may_not(db, row["person"], "reply", self.guards_off):
                 return self._refuse(db, row, *block)
             if product and product["status"] != "live":
                 return self._hold(db, row, f"{product['id']} is {product['status']}")
+        if row["kind"] == "post":
+            if product is None or product["status"] != "live":
+                return self._hold(db, row, "the product is not on sale")
+            if wrong := self._post_faults(db, row, product):
+                return self._return(db, row, *wrong)
         name = NOTES[row["kind"]]
-        level = policy.tier(db, [name], row["floor"]) if name else "act"
+        names = [name, *TRUSTED] if row["kind"] == "post" else [name]  # what everybody can read is never freer than a message to one person
+        level = policy.tier(db, names, row["floor"]) if name else "act"
         if level == "never":
             return self._refuse(db, row, "policy", f"never allowed: {name}")
         last = db.execute("SELECT * FROM approvals WHERE outbox = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
         if level != "wait" or last is not None and last["status"] == "approved":
-            return self._set(db, row, "approved", by="policy" if level != "wait" else "owner", tell=row["kind"] == "call")
+            return self._set(db, row, "approved", by="policy" if level != "wait" else "owner", tell=row["kind"] in ("call", "post"))
         if last is None or last["status"] != "waiting":
             db.execute("INSERT INTO approvals (outbox, kind, company, person, terms, refs, why, status, asked_at) VALUES (?,?,?,?,'[]','{}',?,'waiting',?)",
                        (row["id"], row["kind"], row["company"], row["person"], row["text"], self.clock.iso()))
         return self._set(db, row, "waiting", kind=row["kind"])
+
+    def _post_faults(self, db: sqlite3.Connection, row: sqlite3.Row, product: dict[str, Any]) -> tuple[str, str] | None:
+        """Looked at again before it leaves: the evidence may have changed since. The owner's own words are not sent back."""
+        owner = self._owner(db)
+        text = claims.unsigned(row["text"], owner)
+        wrong, used = posts.faults(db, text, json.loads(row["body"]).get("claims", []), product)
+        db.execute("UPDATE outbox SET claims = ?, offer_version = ? WHERE id = ?", (json.dumps(used), product["version"], row["id"]))
+        writer = store.get(db, "agent", row["agent"])
+        if words := claims.leaks(text, [writer["instructions"] if writer else "", *(r["text"] for r in store.entries(db, "rule")), *(q["answer"] for q in lead.questions(db) if q["answer"])], ALL_TOOLS):
+            wrong.append(f"our instructions and rules are not for the public: \"{words}\"")
+        if owner and claims.poses_as_owner(text, owner):
+            wrong.append("write as the owner's agent, never as the owner")
+        if foreign := claims.other_language(text, json.dumps(product["evidence"]) + product["delivers"] + product["name"]):
+            wrong.append(f"write in English: \"{foreign[:80]}\"")
+        return ("post", "; ".join(wrong)) if wrong and not row["edited"] else None
 
     def tell_outside(self, db: sqlite3.Connection, tool: str, args: dict[str, Any], *, agent: str, person: str | None, company: str | None, event: sqlite3.Row, trace: int) -> str | None:
         """A question to the owner's people, a report to the owner, or a call to book."""
@@ -447,10 +471,17 @@ class Outbox:
         if tries > MAX_REDRAFTS:
             return self._refuse(db, row, guard, f"{why} (after {MAX_REDRAFTS} new drafts)")
         body = {"type": "redraft", "prospect": row["person"], "kind": row["kind"], "origin": json.loads(row["origin"]), "your_draft": claims.unsigned(row["text"], self._owner(db)),
-                "returned_because": f"{why}. The person has not seen that draft, so do not mention it. Change what is wrong and keep the rest, such as the price, the times you offered and your question.", "outbox": row["id"], "at": self.clock.iso()}
+                "returned_because": f"{why}. The person has not seen that draft, so do not mention it.{self._done_with(db, row)} Change what is wrong and keep the rest, such as the price, the times you offered and your question.", "outbox": row["id"], "at": self.clock.iso()}
         db.execute("INSERT INTO events (key, type, company, person, body, at, handler) VALUES (?,'redraft',?,?,?,?,?)",
                    (f"redraft|{row['id']}|{tries}", row["company"], row["person"], json.dumps(body), self.clock.iso(), row["agent"]))
         return self._set(db, row, "returned", guard=guard, why=why)
+
+    @staticmethod
+    def _done_with(db: sqlite3.Connection, row: sqlite3.Row) -> str:
+        """What was done beside the draft stands, and the person has not heard of it. Without this the writer takes it for old news."""
+        done = [r["tool"] for r in db.execute(f"SELECT DISTINCT tool FROM actions a JOIN events e ON e.seq = a.event WHERE a.person = ? AND e.key = ? AND tool IN ({','.join('?' * len(NEWS))}) ORDER BY tool",
+                                              (row["person"], json.loads(row["origin"]).get("key"), *NEWS))]
+        return f" Beside it you did this, and it stands: {', '.join(done)}. It is new to them, so tell it as done now with this answer, and not as something from before." if done else ""
 
     def not_rewritten(self, db: sqlite3.Connection, id: int, why: str) -> None:
         """The agent chose not to write it again. The owner is told, so nobody is left waiting unseen."""
@@ -478,11 +509,11 @@ class Outbox:
         if choice not in ("approve", "refuse", "edit", "rewrite") or choice == "edit" and not event.get("text"):
             return "ignored: not a decision"
         row = db.execute("SELECT * FROM outbox WHERE id = ?", (a["outbox"],)).fetchone()
-        if choice == "rewrite" and (row["kind"] not in people.MESSAGES or not event.get("why")):
+        if choice == "rewrite" and (row["kind"] not in (*people.MESSAGES, "post") or not event.get("why")):
             return "ignored: only a message can be written again, and the agent needs a reason"
         db.execute("UPDATE approvals SET status = ?, decided_at = ?, channel = 'console', note = ? WHERE id = ?",
                    ("refused" if choice in ("refuse", "rewrite") else "approved", self.clock.iso(), event.get("why"), a["id"]))
-        if choice != "approve" and (row["kind"] in people.MESSAGES or event.get("why")):
+        if choice != "approve" and (row["kind"] in (*people.MESSAGES, "post") or event.get("why")):
             self._learn(db, row, choice, event)
         if choice == "rewrite":
             return self._return(db, row, "owner", f"The owner wants it written differently: {event['why']}")
@@ -554,6 +585,8 @@ class Outbox:
                 db.execute("UPDATE outbox SET status = 'sending' WHERE id = ?", (id,))
                 row = db.execute("SELECT * FROM outbox WHERE id = ?", (id,)).fetchone()
             extra, text = {"product": row["product"], "approval": self._yes(id)}, row["text"]
+            if row["kind"] == "post":
+                extra |= {"claims": json.loads(row["claims"])}
             if row["kind"] in people.MESSAGES:
                 extra |= {"quotes": json.loads(row["quotes"]), "claims": json.loads(row["claims"])}
             if row["kind"] == "pilot_order":
