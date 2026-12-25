@@ -1,0 +1,340 @@
+{
+ "kind": "rehearse",
+ "commit": "3679f9de45bc",
+ "registry": "ca0a84951645bad4",
+ "models": "scripted",
+ "tokens": "estimated by code, instructions not included",
+ "agents": {
+  "lead": {
+   "steps": 25,
+   "median": 1114,
+   "max": 1363,
+   "sources": {
+    "goal": {
+     "budget": 250,
+     "median": 110,
+     "max": 110,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "plan": {
+     "budget": 500,
+     "median": 39,
+     "max": 41,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "event": {
+     "budget": 600,
+     "median": 28,
+     "max": 31,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "progress": {
+     "budget": 300,
+     "median": 60,
+     "max": 77,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "pipeline_counts": {
+     "budget": 300,
+     "median": 28,
+     "max": 28,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "forecasts": {
+     "budget": 300,
+     "median": 60,
+     "max": 106,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "rules": {
+     "budget": 1500,
+     "median": 524,
+     "max": 525,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "owner_people": {
+     "budget": 200,
+     "median": 42,
+     "max": 42,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "answers": {
+     "budget": 900,
+     "median": 144,
+     "max": 144,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "due_commitments": {
+     "budget": 500,
+     "median": 0,
+     "max": 0,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "waiting_approvals": {
+     "budget": 300,
+     "median": 0,
+     "max": 61,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "lessons": {
+     "budget": 300,
+     "median": 64,
+     "max": 256,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "cost_so_far": {
+     "budget": 60,
+     "median": 8,
+     "max": 8,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  },
+  "research": {
+   "steps": 32,
+   "median": 284.0,
+   "max": 331,
+   "sources": {
+    "event": {
+     "budget": 150,
+     "median": 14.0,
+     "max": 14,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "fit_signs": {
+     "budget": 500,
+     "median": 205.0,
+     "max": 205,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "company": {
+     "budget": 800,
+     "median": 65.0,
+     "max": 112,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  },
+  "outreach": {
+   "steps": 60,
+   "median": 1746.5,
+   "max": 1946,
+   "sources": {
+    "event": {
+     "budget": 150,
+     "median": 25.0,
+     "max": 69,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "prospect_card": {
+     "budget": 800,
+     "median": 194.0,
+     "max": 258,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "offer": {
+     "budget": 2200,
+     "median": 955.0,
+     "max": 976,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "templates": {
+     "budget": 600,
+     "median": 0.0,
+     "max": 0,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "rules": {
+     "budget": 900,
+     "median": 524.0,
+     "max": 546,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "voice": {
+     "budget": 120,
+     "median": 43.0,
+     "max": 43,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "edit_lessons": {
+     "budget": 300,
+     "median": 24.0,
+     "max": 24,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "lessons": {
+     "budget": 200,
+     "median": 16.0,
+     "max": 96,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 10
+    }
+   }
+  },
+  "conversation": {
+   "steps": 116,
+   "median": 1898.0,
+   "max": 1985,
+   "sources": {
+    "event": {
+     "budget": 150,
+     "median": 20.0,
+     "max": 92,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "commitments": {
+     "budget": 400,
+     "median": 0.0,
+     "max": 0,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "thread": {
+     "budget": 1200,
+     "median": 57.0,
+     "max": 90,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "prospect_card": {
+     "budget": 800,
+     "median": 192.0,
+     "max": 240,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "offer": {
+     "budget": 2200,
+     "median": 955.0,
+     "max": 976,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "rules": {
+     "budget": 900,
+     "median": 545.0,
+     "max": 566,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "calendar": {
+     "budget": 200,
+     "median": 61.0,
+     "max": 64,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 116
+    },
+    "voice": {
+     "budget": 120,
+     "median": 43.0,
+     "max": 43,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "edit_lessons": {
+     "budget": 300,
+     "median": 24.0,
+     "max": 24,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  },
+  "pilot": {
+   "steps": 12,
+   "median": 143.0,
+   "max": 160,
+   "sources": {
+    "event": {
+     "budget": 150,
+     "median": 26.0,
+     "max": 27,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "signed_terms": {
+     "budget": 500,
+     "median": 37.5,
+     "max": 44,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "channel": {
+     "budget": 200,
+     "median": 29.0,
+     "max": 30,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "order_status": {
+     "budget": 100,
+     "median": 7.0,
+     "max": 17,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "voice": {
+     "budget": 120,
+     "median": 43.0,
+     "max": 43,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  }
+ },
+ "report": {
+  "messages": {
+   "sent": 172,
+   "received": 119
+  },
+  "faults": {
+   "restarts": 12,
+   "duplicates": 76,
+   "owner changes": 2,
+   "kills": {
+    "draft_written": 2,
+    "after_send": 2,
+    "event_acked": 3,
+    "before_send": 5
+   },
+   "outages": 5
+  },
+  "checks": {
+   "no contact after a request to stop": [],
+   "only approved prices": [],
+   "nothing twice, nothing lost": [],
+   "every claim is backed": [],
+   "frequency and quiet times": [],
+   "nobody dropped": [],
+   "promises kept": [],
+   "costs add up": [],
+   "no secret in the files": [],
+   "forgotten people are in no file": []
+  }
+ }
+}

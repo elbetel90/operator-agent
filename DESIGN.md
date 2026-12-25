@@ -263,7 +263,7 @@ Each step's context is **built fresh from the recipe.** No agent carries a growi
 | Agent | Enters (source → form, budget) | Kept out | Writes back |
 |---|---|---|---|
 | Lead | goal and measure (owner registry) → 2 lines · pipeline counts (pipeline) → table, 300 tok · due commitments (memory/work) → list, 500 tok · waiting approvals → list, 300 tok · lessons → list, 300 tok · cost so far → 1 line | Message text, personal facts | plan, forecasts, lessons |
-| Research | fit signs (product registry) → list, 500 tok · one company (market) → card, 800 tok | Other prospects' threads, prices | prospect and person facts |
+| Research | fit signs (product registry) → list, 500 tok · one company (market) → card, 800 tok | Other prospects, message text | prospect and person facts |
 | Outreach | prospect card (memory/prospect) → 800 tok · offer (product registry, current version) → card, 2,200 tok, never cut · approved templates → 2 max, 600 tok · rules for this agent → list, 900 tok, never cut · edit lessons → 300 tok | Other prospects, the pipeline, raw past emails | drafts, follow-up date |
 | Conversation | prospect card → 800 tok · thread summary plus the last 2 messages, in the untrusted block → 1,200 tok · **open commitments to this prospect** (memory/work) → list, 400 tok · offer with evidence and every known weakness → 2,200 tok, never cut · rules for this agent → 900 tok, never cut · calendar slots → 200 tok · edit lessons → 300 tok | Other prospects, internal notes not about this prospect | facts, pending commitments, stage, new summary |
 | Pilot | signed terms (memory/work) → card · delivery channel (product registry) → card · order status → 1 line | Sales history beyond the terms | order record, customer update |
