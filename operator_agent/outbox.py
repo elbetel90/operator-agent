@@ -367,6 +367,9 @@ class Outbox:
         """The owner really has it: a matching action since the message this row answers."""
         if prices.asked_for(db, row["person"]):
             return True  # it is with the owner now
+        lead = db.execute("SELECT stage FROM pipeline WHERE person = ?", (row["person"],)).fetchone()
+        if lead and lead["stage"] == "handed_to_owner":
+            return True
         asked = db.execute("SELECT at FROM events WHERE key = ?", (json.loads(row["origin"]).get("key"),)).fetchone()
         return db.execute(f"SELECT 1 FROM actions WHERE person = ? AND at >= ? AND tool IN ({','.join('?' * len(actions.PASSED_ON))})",
                           (row["person"], asked["at"] if asked else row["at"], *actions.PASSED_ON)).fetchone() is not None
@@ -486,6 +489,17 @@ class Outbox:
         self._withdraw(db, row["id"])
         return self._set(db, row, "held", why=why, tell=tell)
 
+    def _without(self, db: sqlite3.Connection, text: str, why: str) -> str | None:
+        """The text without the sentences that were refused word for word. None when nothing can go, or when too little or a price would be lost."""
+        text, bad = text.replace("\u2019", "'"), re.findall(r'"([^"]+)"', why)
+        said = claims.sentences(claims.unsigned(text, self._owner(db)))
+        out = [s for s in said if any(b.strip() in s for b in bad)]
+        if not out or len(said) - len(out) < 2 or any(prices.has_amount(s) for s in out):
+            return None
+        for s in out:
+            text = text.replace(s, "", 1)
+        return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]{2,}", " ", text)).strip()
+
     def _return(self, db: sqlite3.Connection, row: sqlite3.Row, guard: str, why: str) -> str:
         """Send the draft back to the agent that wrote it, with the reason."""
         # An approval belongs to the text the owner read, so it does not cover the next draft.
@@ -494,6 +508,10 @@ class Outbox:
         tries = row["redrafts"] + 1
         db.execute("UPDATE outbox SET redrafts = ? WHERE id = ?", (tries, row["id"]))
         if tries > MAX_REDRAFTS:
+            if row["kind"] == "reply" and (rest := self._without(db, row["text"], why)):  # somebody waits: what is right goes out, after the same checks
+                db.execute("UPDATE outbox SET text = ? WHERE id = ?", (rest, row["id"]))
+                traces.write(db, self.clock.now(), outcome="shortened", outbox=row["id"], guard=guard, why=why, tell=True)
+                return self.settle(db, row["id"])
             return self._refuse(db, row, guard, f"{why} (after {MAX_REDRAFTS} new drafts)")
         body = {"type": "redraft", "prospect": row["person"], "kind": row["kind"], "origin": json.loads(row["origin"]), "your_draft": claims.unsigned(row["text"], self._owner(db)),
                 "returned_because": f"{why}.{self._before(db, row, why)} The person has not seen that draft, so do not mention it.{self._done_with(db, row)} Change what is wrong and keep the rest, such as the price, the times you offered and your question.", "outbox": row["id"], "at": self.clock.iso()}
@@ -648,7 +666,8 @@ class Outbox:
         if row["kind"] == "post":
             extra |= {"claims": json.loads(row["claims"])}
         if row["kind"] in people.MESSAGES:
-            extra |= {"quotes": json.loads(row["quotes"]), "claims": json.loads(row["claims"])}
+            with self.database.read() as db:  # the same price again is no new quote
+                extra |= {"quotes": prices.news(db, row["person"], json.loads(row["quotes"])), "claims": json.loads(row["claims"])}
         if row["kind"] == "pilot_order":
             extra |= {"amount": row["amount"], "fields": json.loads(row["body"])}
             with self.database.read() as db:

@@ -94,6 +94,18 @@ def quoted_before(db: sqlite3.Connection, person: str | None) -> list[dict[str, 
     return [q for r in rows for q in json.loads(r["quotes"])]
 
 
+def news(db: sqlite3.Connection, person: str | None, quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The amounts of a message that this person has not had from us as the last word on that price."""
+    last: dict[Any, Any] = {}
+    for q in quoted_before(db, person):
+        last.setdefault((q["product"], q["purpose"]), q["amount"])
+    out: list[dict[str, Any]] = []
+    for q in quotes:
+        if last.get((q["product"], q["purpose"])) != q["amount"]:
+            out.append(q)
+    return out
+
+
 def _allowed(db: sqlite3.Connection, person: str | None, products: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Terms the owner approved for this one person, while the product entry is still the version it was."""
     now = {p["id"]: p["version"] for p in products}

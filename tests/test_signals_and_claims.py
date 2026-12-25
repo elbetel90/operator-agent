@@ -226,3 +226,17 @@ def test_an_order_is_placed_only_when_it_is(text, said):
 
 def test_an_offer_to_note_a_change_is_no_promise():
     assert not claims.promises("If you want to change or cancel the order, tell me and I will note it.") and claims.promises("Tell me and I will note it and send you a plan on Friday.") == []  # known limit: judged by its first half
+
+
+@pytest.mark.parametrize("text, fine", [
+    ("It is being placed now.", True), ("The week-2 start is still open: it is waiting for confirmation from our Ops Lead.", True), ("It is open.", True), ("Our order is pending.", True),
+    ("It is open source.", False), ("It runs in your own cloud while the start is still open.", False), ("It deploys to every region, and your order is being placed.", False)])
+def test_how_far_their_order_is_needs_no_evidence(text, fine):
+    product = {"id": "x", "name": "Harness", "delivers": "A reviewed change.", "for_whom": "Teams.", "lead_time": "not stated", "terms": [], "objections": [], "prices": [], "evidence": [], "known_gaps": [], "does_not": [], "fit_signs": []}
+    assert (not claims.check(text, [], [product]).wrong) is fine
+
+
+@pytest.mark.parametrize("asked, found", [("Just need an honest yes or no on air-gapped on-prem support?", True), ("At 09:00: Checking whether Night Harness supports on-prem air-gapped deployments?", True), ("Who can host it for us?", False), ("Do you support single sign-on?", False)])
+def test_a_need_we_refuse_is_known_in_other_words(asked, found):
+    products = [{"name": "Night Harness", "does_not": [{"id": "x", "text": "We do not offer FedRAMP, on-prem air-gapped deployment, or 99.99% SLA."}]}]
+    assert bool(claims.refused_need([asked], "No, Night Harness does not support on-prem air-gapped deployments.", products)) is found

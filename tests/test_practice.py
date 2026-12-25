@@ -7,6 +7,7 @@ import httpx
 import pytest
 from practice_world import EVENTS, NOTE, READ, SESSION, STRICT, Practice, Script
 
+from operator_agent import lead, pilots
 from operator_agent.db import Database
 from operator_agent.front_door import tools as front
 from operator_agent.front_door.store import Store
@@ -538,3 +539,102 @@ def test_a_writer_who_promises_hears_at_once_what_will_do(tmp_path):
     live.model._answer = answer
     live.give(EVENTS[3])
     assert len(mails(live.world)) == 1 and len(asked) == 2 and not live.world.did("teamchat_request_approval")
+
+
+class GivesUp(Checks):
+    """The pilot agent of 25 December: the answers say nothing about the date, and it hands the order over instead of placing it."""
+    stubborn = False
+
+    def _answer(self, tier, system, prompt):
+        if "- submit_order:" in system and "You asked about this order" in prompt and (self.stubborn or "the check is made: place it with submit_order" not in prompt):
+            return {"reason": "r", "actions": [{"tool": "handoff_owner", "args": {"reason": "Nobody confirmed the start date."}}]}
+        return super()._answer(tier, system, prompt)
+
+
+@pytest.mark.parametrize("answer, placed", [("This is a sandbox. Please test every tool.", True), ("Yes, that is fine.", True), ("We are full until February.", False), ("Week-3 would be better.", False), ("No.", False)])
+def test_an_order_is_placed_when_nobody_objects_whatever_the_model_makes_of_it(tmp_path, monkeypatch, answer, placed):
+    monkeypatch.setitem(globals(), "Script", GivesUp)
+    world = Practice()
+    world.answer = answer
+    Live(tmp_path, world).give(EVENTS[0], YES)
+    assert len(world.did("crm_submit_delivery_order")) == placed and (stages(world)["p1"] == "handed_to_owner") != placed
+
+
+def test_an_order_nobody_objects_to_is_placed_even_when_the_model_insists(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "Script", GivesUp)
+    monkeypatch.setattr(GivesUp, "stubborn", True)
+    world = Practice()
+    world.answer = "This is a sandbox. Please test every tool."
+    Live(tmp_path, world).give(EVENTS[0], YES)
+    assert [o["start_week"] for o in world.did("crm_submit_delivery_order")] == ["week-2"] and stages(world)["p1"] == "pilot_ordered"
+
+
+def test_an_order_nobody_can_fill_in_goes_to_the_owner(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "Script", GivesUp)
+    monkeypatch.setattr(GivesUp, "stubborn", True)
+    monkeypatch.setattr(pilots, "fields", lambda *_: {})
+    world = Practice()
+    world.answer = "This is a sandbox. Please test every tool."
+    Live(tmp_path, world).give(EVENTS[0], YES)
+    assert not world.did("crm_submit_delivery_order") and stages(world)["p1"] == "handed_to_owner"
+
+
+@pytest.mark.parametrize("question, answer, clear", [
+    ("Is a start in week-2 fine?", "Yes.", True), ("Is there anything against week-2?", "Yes.", False), ("Is there anything against week-2?", "Go ahead.", True),
+    ("Is a start in week-2 fine?", "Week 2 is fine.", True), ("Is a start in week-2 fine?", "Ask me before you start.", False), ("Is a start in week-2 fine?", "I doubt it.", False)])
+def test_what_counts_as_no_objection(monkeypatch, question, answer, clear):
+    monkeypatch.setattr(lead, "questions", lambda db: [{"key": "question|pilot_agreed|1|0", "question": question, "answer": answer}])
+    assert lead.unopposed(None, "pilot_agreed|1|checked") is clear and not lead.unopposed(None, "pilot_agreed|1")
+
+
+def ordering(live, question):
+    """One answer that books and orders, and then says the same again to whatever they write."""
+    old, seen, words = live.model._answer, [], EVENTS[0][2]["body"]
+
+    def answer(tier, system, prompt):
+        if "- draft_reply:" not in system:
+            return old(tier, system, prompt)
+        seen.append(prompt)
+        ask = "Which start date suits you for the pilot?" if "so ask exactly this" in prompt.split("Your last answer was refused")[-1] and len(prompt.split("Your last answer was refused")) > 1 else question
+        text = f"Hello Owen. Your call is booked for Wednesday 23 December at 10:00 UTC. The pilot costs 4,000 USD and I am placing your order. {ask}"
+        first = [{"tool": "book_call", "args": {"slot": "2026-12-23T10:00:00Z", "their_words": words}}, {"tool": "agree_pilot", "args": {"scope": "The pilot for week-2.", "their_words": words}}]
+        return {"reason": "r", "actions": [*(first if len(mails(live.world)) == 0 else []), {"tool": "draft_reply", "args": {"text": text, "claims": []}}]}
+    live.model._answer = answer
+    return seen
+
+
+def test_with_an_order_the_question_is_about_what_the_order_leaves_open(tmp_path):
+    live = Live(tmp_path)
+    ordering(live, "Who signs it off?")
+    live.give(EVENTS[0])
+    assert buyers_asked(live.world) == [("p1_cto", "Which start date suits you for the pilot?")]
+
+
+@pytest.mark.parametrize("said, letters", [("We want a standard pilot in week-2 at the listed price ($4,000).", 1), ("Can we start in week-3?", 2), ("Please cancel it.", 2), ("Friday suits us.", 2)])
+def test_a_person_with_an_order_and_a_call_hears_only_what_is_new(tmp_path, said, letters):
+    live = Live(tmp_path)
+    ordering(live, "Which start date suits you for the pilot?")
+    live.give(EVENTS[0], ("m2", "mail.received", {"body": said, "lead_id": "p1", "subject": "Re", "from_person": "p1_cto"}, "2026-12-23T12:00:00Z"))
+    assert len(mails(live.world)) == letters and len(live.world.did("crm_submit_delivery_order")) == 1
+    assert [q["price_cents"] for q in live.world.did("crm_create_quote")] == [400000]  # the same price twice is one quote
+
+
+@pytest.mark.parametrize("bad, sent", [("Your team ships twice as fast with our certified review.", True), ("The pilot costs 3,000 USD.", False)])
+def test_a_buyer_gets_what_is_right_when_the_writer_keeps_one_wrong_sentence(tmp_path, bad, sent):
+    live = Live(tmp_path)
+    old = live.model._answer
+    live.model._answer = lambda tier, system, prompt: {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": f"Hello Owen. Thank you for writing. {bad} Who decides about this at your company?", "claims": []}}]} if "- draft_reply:" in system else old(tier, system, prompt)
+    live.give(("m1", "mail.received", {"body": "Hello, we read about you.", "lead_id": "p1", "subject": "Hi", "from_person": "p1_cto"}, "2026-12-23T09:00:00Z"))
+    letters = [m["payload"]["body"] for m in mails(live.world)]
+    assert len(letters) == sent and all(bad not in x and "Who decides about this" in x for x in letters)
+
+
+@pytest.mark.parametrize("again, letters", [("Just need an honest yes or no on air-gapped on-prem support.", 1), ("Could you cover our on-call instead?", 2)])
+def test_somebody_who_heard_our_no_is_not_told_it_again(tmp_path, again, letters):
+    world = Practice()
+    world.told = {"p3_sec": again}
+    live, old = Live(tmp_path, world), Script._answer
+    live.model._answer = lambda tier, system, prompt: {"reason": "r", "actions": [{"tool": "handoff_owner", "args": {"reason": "They need an air-gapped installation, which we do not offer."}},
+        {"tool": "draft_reply", "args": {"text": "Hello Victor. No, we do not offer on-prem air-gapped deployment. I have passed your question to the owner. Who decides about this at your company?", "claims": []}}]} if "- draft_reply:" in system else old(live.model, tier, system, prompt)
+    live.give(EVENTS[3])
+    assert len(mails(world)) == letters and len([1 for a in world.did("crm_upsert_lead") if a["stage"] == "handed_to_owner"]) == 1

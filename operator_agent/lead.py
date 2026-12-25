@@ -81,6 +81,27 @@ def questions(db: sqlite3.Connection) -> list[dict[str, Any]]:
     return [{"key": r["key"], "to": json.loads(r["body"])["to"], "question": r["text"], "at": r["at"], "answer": said.get(r["key"], {}).get("text"), "by": said.get(r["key"], {}).get("by")} for r in rows]
 
 
+# Words that may speak against an order. Wide on purpose: when one is there the agent weighs the answer, and only without any is it settled.
+_MAY_OBJECT = re.compile(
+    r"\b(?:no|not|never|nobody|none|nor|\w+n[o']t|unless|if|until|till|wait\w*|hold|pause\w*|later|earliest|instead|postpone\w*|delay\w*|full\w*|busy|booked|first|must|needs?|requires?|only|but|however|except|"
+    r"reject\w*|refus\w*|declin\w*|impossible|unavailable|unlikely|unsure|unclear|doubt\w*|problem\w*|risk\w*|bad|too|tight|hard|closed|holidays?|sorry|maybe|perhaps|depends?|cancel\w*|ask me|tell me|check with)\b"
+    r"|\bstop (?:the|this|that|it|all|any|taking|work\w*|orders?)\b|(?<!look )\bafter (?:the|that|\w+day|week|\w+ week)\b|\bbefore (?:you|we|it)\b", re.I)
+_A_START = re.compile(r"\bweek[- ]?\d+|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:next|following) (?:week|month)\b", re.I)
+
+
+_ASKS_FOR_A_NO = re.compile(r"\b(?:against|anything|any (?:reason|objection|problem|concern)s?|object|wrong)\b", re.I)  # a yes to such a question is an objection
+
+
+def unopposed(db: sqlite3.Connection, event: str | None) -> bool:
+    """The check an order waited for is made: everybody asked has answered, and nothing in the answers could speak against it."""
+    if not event or not event.endswith(CHECKED):
+        return False
+    asked = [q for q in questions(db) if q["key"].rpartition("|")[0] == f"question|{event.removesuffix(CHECKED)}"]
+    said = lambda t: {re.sub(r"[- ]", "", m.lower()) for m in _A_START.findall(t)}  # noqa: E731
+    return bool(asked) and all(q["answer"] and not _MAY_OBJECT.search(q["answer"]) and said(q["answer"]) <= said(q["question"])
+                               and not (_ASKS_FOR_A_NO.search(q["question"]) and re.search(r"\byes\b", q["answer"], re.I)) for q in asked)
+
+
 FOR_AN_ORDER = "question|pilot_agreed|"  # an order waits for the answer, so somebody waits for us
 
 
@@ -93,7 +114,8 @@ def go_on(db: sqlite3.Connection, now: datetime, at: str) -> list[str]:
     for key, asked in open_.items():
         silent = [q["to"] for q in asked if q["answer"] is None and parse_time(q["at"]) + ANSWER_IN > now]
         order = db.execute("SELECT person FROM events WHERE key = ?", (key,)).fetchone()
-        if not silent and order and events.ingest(db, {"type": "pilot_agreed", "prospect": order["person"], "key": f"{key}{CHECKED}", "note": "You asked about this order before you placed it. The answers show what came back."}, at):
+        if not silent and order and events.ingest(db, {"type": "pilot_agreed", "prospect": order["person"], "key": f"{key}{CHECKED}", "note": "You asked about this order before you placed it. " + (
+                "Everybody has answered and nobody said anything against it, so the check is made: place the order now." if unopposed(db, f"{key}{CHECKED}") else "The answers show what came back.")}, at):
             out.append(key)
     return out
 

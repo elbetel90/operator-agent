@@ -64,7 +64,7 @@ rules:              # how an owner we do not know works with us in this market; 
     check: {kind: tiers, tiers: {hand_over_refused_request: act_and_tell}}
 
   - id: ask-in-the-first-answer
-    text: The first answer to a person ends with one short question about what we do not know yet, so that we learn what they need before the work starts.
+    text: The first answer to a person ends with one short question about what we do not know yet, first about what their own request leaves open, so that we learn what they need before the work starts.
     check: {kind: tiers, tiers: {ask_in_first_answer: act}}
   - id: public-posts
     text: At most one public post a week. It says only what the evidence shows, and names no price, prospect or customer.

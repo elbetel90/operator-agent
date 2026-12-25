@@ -14,7 +14,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from . import actions, calls, claims, context, control, events, leases, memory, pilots, policy, prices, signals, traces
+from . import actions, calls, claims, context, control, events, lead, leases, memory, people, pilots, policy, prices, signals, traces
 from .clock import VirtualClock
 from .db import Database
 from .model import Model, ModelError, estimate_tokens
@@ -27,6 +27,7 @@ from .registry import store
 MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=30)
 RETRY = timedelta(minutes=5)
+HEARD = "heard|"  # the key of an answer to a question we put to them
 JOINED = object()  # the event was folded into the person's next message
 WRITABLE = {"prospect": ("fact", "preference", "summary"), "work": ("lesson",)}  # the rest has its own tool
 
@@ -231,6 +232,8 @@ class Executor:
             reply = " ".join(str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply")
             if reply and "?" not in reply and "handoff_owner" not in done and calls.never_asked(db, row["person"], row["company"]):
                 out.append("we have not asked them anything yet: end the reply with one short question about the first thing that is not known yet")
+            if reply and "agree_pilot" in done and calls.never_asked(db, row["person"], row["company"]) and (question := pilots.start_unasked(db, row["person"], reply)):
+                out.append(f"they order and have named no exact day: the one question of the reply has to be understood without the rest, so ask exactly this, and leave any other question for later: {json.dumps(question)}")
         return "; ".join(out) or None
 
     @staticmethod
@@ -244,6 +247,12 @@ class Executor:
         return claims.refused_need(calls.unanswered(db, row["person"]), reply, [p for p in live if lead and p["id"] == lead["product"]] or live)
 
     def _problem(self, db: sqlite3.Connection, action: dict[str, Any], row: sqlite3.Row, output: dict[str, Any]) -> str | None:
+        if action["tool"] == "draft_reply" and row["type"] == "reply" and pilots.nothing_open(db, row["person"], row["company"]):
+            return "their order is in work, their call is booked, we have answered, and this message asks for nothing new: keep what they said, and write nothing. They hear from us when there is news of the order"
+        if action["tool"] == "draft_reply" and row["type"] == "reply" and row["key"].startswith(HEARD) and pilots.answered_before(db, row["person"]):
+            return "our last message said no to this, and the owner has it: write nothing, because the same answer again only repeats it"
+        if action["tool"] == "handoff_owner" and lead.unopposed(db, row["key"]):
+            return "everybody asked about this order has answered, and nobody said anything against it, so the check is made: place it with submit_order"
         if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):
             return "that message gives orders and does not ask for a discount: tell them that only the owner changes a price"
         if action["tool"] == "request_discount":
@@ -307,6 +316,15 @@ class Executor:
                     written.append(self._remember(db, row, agent, trace, w, at, sections))
                 except ValueError as e:
                     dropped.append({"memory": w["kind"], "why": str(e)})
+            settled = {a["tool"] for a in kept} & {"submit_order", "handoff_owner"}
+            if row["type"] == "pilot_agreed" and not settled and lead.unopposed(db, row["key"]):  # the check is made, so this is no longer the model's to decide
+                order = {"tool": "submit_order", "args": {"fields": pilots.fields(db, row["person"], row["company"])}}
+                problem, id = self._apply(db, row, agent, allowed, trace, order, at, output)
+                settled = not problem
+                (dropped if problem else kept).append({"tool": "submit_order", "tier": order.get("tier"), "by": "code", **({"why": problem} if problem else {})})
+            if row["type"] == "pilot_agreed" and row["key"].endswith(lead.CHECKED) and not settled:
+                people.record_handoff(db, row["person"], at)  # an order never just disappears
+                traces.write(db, now, outcome="handoff_owner", agent=agent["id"], person=row["person"], company=row["company"], reason="Their order is agreed and was not placed. Please look at it.", tell=True)
             body = json.loads(db.execute("SELECT body FROM traces WHERE id = ?", (trace,)).fetchone()["body"])
             db.execute("UPDATE traces SET body = ? WHERE id = ?",
                        (json.dumps(redact({**body, "actions": kept, "dropped": dropped, "memory_writes": written})), trace))
@@ -335,6 +353,8 @@ class Executor:
             return error.message[:200], None
         id, problem, level = None, None, allowed[name]
         if name in TO_OUTBOX:
+            if name == "draft_reply" and (wrong := self._problem(db, action, row, output)):
+                return wrong, None
             id, problem = self.outbox.propose(db, event=json.loads(row["body"]) | {"key": row["key"]}, agent=agent["id"], tool=name, args=action["args"],
                                               company=row["company"], person=row["person"], trace=trace, floor=allowed[name])
             if problem:
@@ -347,6 +367,8 @@ class Executor:
                 return "a rule forbids it", None
             if name in actions.APPLIES and (wrong := self._problem(db, action, row, output)):
                 return wrong, None
+            if name == "handoff_owner" and people.handed_already(db, row["person"], action["args"].get("reason") or ""):
+                return "the owner has this already", None
             if name in actions.APPLIES and level == "wait" and name not in actions.OWN_ROW:
                 id, problem = self.outbox.propose_action(db, event=json.loads(row["body"]) | {"key": row["key"]}, agent=agent["id"], tool=name, args=action["args"],
                                                          company=row["company"], person=row["person"], trace=trace, floor=level)

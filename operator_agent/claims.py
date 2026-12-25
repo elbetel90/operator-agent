@@ -23,6 +23,7 @@ _TALK = re.compile(r"\b(?:I|we)(?:'?ll| will| can| could| would| am|'m| are|'re|
                    r"like|love|hear|heard|read|see|saw|understand|know|mention\w*|pass\w*|happy|glad|sorry|quoted?|start|started|show|explain|tell|suggest|propose)\b", re.I)
 _SAYS = re.compile(r"^\W*what (?:I|we) can (?:do is (?:to )?)?(?:tell|say|offer|show|explain)\b[^,;:]*\b(?:what|how|where|which|whether)\b[^;:]*$", re.I)  # it announces an answer, and claims nothing yet
 _ABOUT_TALK = re.compile(r"^\W*(?:you (?:asked|said|mentioned|told|wrote)|(?:(?:I|we) still owe you )?the owner's (?:\w+ )?(?:answer|decision|reply)\b|the owner (?:will|has to|still has to) (?:send|answer|decide|give))\b[^;:]*$", re.I)  # what was said, not what the product does
+_STATE = re.compile(r"\b(?:being (?:placed|processed|checked|confirmed)|(?:is|are|still) (?:still )?open\b|waiting (?:for|on)|awaiting|pending|(?:not|yet to be) (?:yet )?confirmed)\b", re.I)  # how far their own request is
 _FITS = re.compile(r"\b(?:evidence|fits?|suited|meant) (?:for|to)\b", re.I)
 _NOT = re.compile(r"\b(?:no|not|cannot|can't|doesn't|don't|isn't|aren't|won't|nor|without|neither|nothing|hasn't|haven't)\b", re.I)
 _NO_STRONG = re.compile(rf"(?:\b(?:not|cannot|never|no|nor)|n't)\s+(?:\w+\s+){{0,3}}?{_STRONG.pattern}", re.I)  # "we do not guarantee it"
@@ -69,6 +70,15 @@ def _says(item: str, negative: bool) -> str:
     return item if negative else " ".join(x for s in sentences(item) for x in re.split(r"[,;:](?=\s)", s) if not _NOT.search(x))
 
 
+_REQUEST_WORDS = words("being order pilot request start week day date open wait await pend confirm confirmation place process check exact yet moment call team lead owner answer price scope above")
+
+
+def _state_of_theirs(s: str, w: set[str]) -> bool:
+    """It tells how far their order or start is, in hardly any other words, so it says nothing about what a product does."""
+    w = {x for x in w if not x[0].isdigit()}
+    return bool(_STATE.search(s)) and bool(w) and len(w & _REQUEST_WORDS) >= 0.7 * len(w)
+
+
 def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: Any = None, also: list[str] | None = None) -> Findings:
     """`also` holds other things we know, such as the state of their order. `priced` says whether a sentence holds an amount; the price guard has judged those already."""
     out = Findings()
@@ -79,7 +89,7 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
     plain = [t for p in products for t in [p["delivers"], p["for_whom"], f"lead time {p['lead_time']}", *p["terms"], *(o["answer"] for o in p["objections"]),
                                           *(x["unit"] for x in p["prices"])]] + (also or [])
     signs = [f["text"] for p in products for f in p["fit_signs"]]  # what the work has to be, so only for a sentence about fit
-    names = {w for p in products for w in words(p["name"])}
+    names = {w for p in products for w in words(p.get("name") or "")}
     subject = re.compile(rf"^\W*(?:every|each) [\w-]+(?: [\w-]+)? (?:is|are|gets?|passes|goes)\b|^\W*(?:this|that) (?!(?:is|was|would|will|has|takes?|makes?)\b){_VERB}\b|\b(?:it|we|our|the (?:\w+ ){{0,2}}(?:{'|'.join(map(re.escape, sorted(names))) or 'product'})\w*)\b(?: \w+)? {_VERB}\b"
                          + "".join(rf"|\b{re.escape(p['name'])} (?:\w+ly )?(?:{_VERB}|[a-z]+s)\b" for p in products if p["name"]), re.I)
     states_strength, says_limit = False, False
@@ -94,6 +104,8 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
         if (_SAYS.search(s) or _ABOUT_TALK.search(s)) and not strong and not (_SAYS.search(s) and any(n[0].isdigit() for n in w)):
             continue
         if not strong and (not subject.search(s) or _TALK.search(s) or priced and priced(s)):
+            continue
+        if not strong and _state_of_theirs(s, w):
             continue
         if negative and not strong:
             continue  # a plain no needs no evidence
@@ -152,10 +164,11 @@ def shows(text: str, product: dict[str, Any]) -> bool:
 
 def refused_need(asked: list[str], reply: str, products: list[dict[str, Any]]) -> str | None:
     """Their words, when they ask for something the product does not do and the reply says no to it."""
-    noes, asking = [words(s) for s in sentences(reply) if _NOT.search(s)], words("need require must want look support offer have provide")
+    noes, asking = [words(s) for s in sentences(reply) if _NOT.search(s)], words("need require must want look support offer have provide check whether wonder know") | {w for p in products for w in words(p.get("name") or "")}
     limits = [d["text"] for p in products for d in p["does_not"]]
+    asked = [re.sub(r"\byes[ -]or[ -]no\b", "answer", t, flags=re.I) for t in asked]  # they want to know, and refuse nothing
     return next((s for t in asked for s in sentences(t) if _WANTS.search(s) and not _NOT.search(s) for d in limits
-                 if _share(words(s) - asking, d) >= SUPPORT and any(words(s) & words(d) & n for n in noes)), None)
+                 if _share({w for w in words(s) - asking if not w[0].isdigit()}, d) >= SUPPORT and any(words(s) & words(d) & n for n in noes)), None)
 
 
 _ENGLISH = frozenset("the and to of is are we you your it its that this for with can can't cannot would our my what which who does do be been have has had not from by if when how there here they their them any "

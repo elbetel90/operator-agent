@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import calls, events, memory, prices, traces
+from . import calls, claims, events, memory, prices, traces
 from .clock import VirtualClock, parse_time
 from .db import Database
 from .registry import store
@@ -26,6 +26,62 @@ def _ordered_unasked(db: sqlite3.Connection, product: dict[str, Any], words: str
     """Their own words order what the first price is for, and the owner lets us take that at the price in force."""
     return bool(calls.first_words(db, "order_at_price_in_force") and _ORDERS.search(words) and not calls._NO.search(words)
                 and any(w.lower() in words.lower() for w in product["prices"][0]["words"]))
+
+
+_WANTS_MORE = re.compile(r"\?|\b(?:no|not|never|\w+n't|cannot|but|cancel\w*|chang\w*|instead|stop|wait|hold|later|earlier|sooner|delay\w*|postpone\w*|discount\w*|cheaper|lower|less|problem\w*|wrong|mistake|also|another|more|"
+                         r"add|extra|call|please|can|could|would|send|need\w*|when|until|unless|if)\b", re.I)
+_FIGURE = re.compile(r"\d[\d,.:]*|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
+_START = re.compile(r"\bdates?\b", re.I)
+_LIKE = re.compile(r"\bwritten like (\S+?)[.,;]?(?:\s|$)")
+
+
+def fields(db: sqlite3.Connection, person: str | None, company: str | None) -> dict[str, str]:
+    """What the delivery channel wants to know, found in the agreed scope or in their own words by the example its entry gives, such as "written like week-2"."""
+    terms = memory.current(db, "work", ("signed_terms",), (company or "",), "active")
+    if not terms:
+        return {}
+    agreed = json.loads(terms[0]["content"])
+    product = store.get(db, "product", agreed["product"])
+    texts, out = [agreed.get("scope") or "", *(r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in' ORDER BY rowid", (person,)))], {}
+    for name, says in (product["channel"].get("fields", {}) if product else {}).items():
+        if like := _LIKE.search(says):
+            parts = re.findall(r"[a-zA-Z]+|\d+|[^a-zA-Z\d]+", like[1])
+            shape = re.compile(r"\b" + "".join(r"(\d+)" if p.isdigit() else re.escape(p) if p.isalpha() else r"[\s-]?" for p in parts) + r"\b", re.I)
+            if found := next((m for t in texts for m in [shape.search(t)] if m), None):
+                numbers = iter(found.groups())
+                out[name] = "".join(next(numbers) if p.isdigit() else p for p in parts)
+    return out
+
+
+def nothing_open(db: sqlite3.Connection, person: str | None, company: str | None) -> bool:
+    """Their order is in work and their call is booked, we have answered, and what they wrote since asks for nothing and brings no new figure or day.
+    The next thing they hear is news of the order. Saying the same again would only repeat it."""
+    terms, new = memory.current(db, "work", ("signed_terms",), (company or "",), "active"), calls.unanswered(db, person)
+    before = [r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ? ORDER BY rowid", (person,))][:-len(new) or None]
+    if not terms or not calls.standing(db, person) or not new or not before or not db.execute("SELECT 1 FROM messages WHERE person = ? AND direction = 'out'", (person,)).fetchone():
+        return False
+    figures = lambda texts: {m.lower().replace(",", "").rstrip(".:") for t in texts for m in _FIGURE.findall(t)}  # noqa: E731
+    return not any(_WANTS_MORE.search(t) for t in new) and figures(new) <= figures([*before, terms[0]["content"]])
+
+
+def answered_before(db: sqlite3.Connection, person: str | None) -> bool:
+    """The owner has them, and what they say now only repeats a need that our last message said no to."""
+    row = db.execute("SELECT stage, product FROM pipeline WHERE person = ?", (person,)).fetchone()
+    last = db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'out' ORDER BY rowid DESC LIMIT 1", (person,)).fetchone()
+    live = [p for p in store.entries(db, "product") if p["status"] == "live" and row and row["product"] in (None, p["id"])]
+    new = calls.unanswered(db, person)
+    return bool(row and row["stage"] == "handed_to_owner" and last and new) and all(claims.refused_need([t.rstrip(" .!?") + "?"], last["text"], live) for t in new)
+
+
+def start_unasked(db: sqlite3.Connection, person: str | None, reply: str) -> str | None:
+    """They order and name no day, and no question of our reply names what they order and its start date. People answer what a question names;
+    it may reach them without the rest of the message. Returns the question to ask."""
+    row = db.execute("SELECT product FROM pipeline WHERE person = ?", (person,)).fetchone()
+    product = store.get(db, "product", row["product"]) if row and row["product"] else None
+    called = [product["name"], *product["prices"][0]["words"]] if product else []
+    questions = re.findall(r"[^.!?\n]+\?", reply)
+    missing = bool(questions) and not any(_START.search(q) and (not called or any(w.lower() in q.lower() for w in called)) for q in questions) and not any(prices._DATE.search(t) or calls._A_TIME.search(t) for t in calls.unanswered(db, person))
+    return f"Which start date do you want for the {product['name']} {product['prices'][0]['purpose']}?" if missing and product else None
 
 
 def owed(db: sqlite3.Connection, person: str | None, company: str | None, now: datetime) -> str | None:

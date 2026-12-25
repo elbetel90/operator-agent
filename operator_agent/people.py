@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import memory, signals
+from . import claims, memory, signals
 from .clock import parse_duration, parse_time
 from .registry import store
 
@@ -171,6 +171,15 @@ def record_slow_down(db: sqlite3.Connection, person: str, source: str, at: str) 
 
 def record_handoff(db: sqlite3.Connection, person: str, at: str) -> None:
     _end(db, person, "handed_to_owner", at)
+
+
+def handed_already(db: sqlite3.Connection, person: str | None, reason: str) -> bool:
+    """The owner has this person, for the same reason. A new reason is news."""
+    row = db.execute("SELECT stage FROM pipeline WHERE person = ?", (person,)).fetchone()
+    if row is None or row["stage"] != "handed_to_owner":
+        return False
+    old = db.execute("SELECT json_extract(args, '$.reason') AS reason FROM actions WHERE tool = 'handoff_owner' AND person = ? AND status = 'applied'", (person,)).fetchall()
+    return any(claims.same_thing(reason, r["reason"] or "", 0.5) for r in old)
 
 
 def wrote_to_us(db: sqlite3.Connection, person: str, at: str) -> None:
