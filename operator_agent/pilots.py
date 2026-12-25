@@ -98,9 +98,32 @@ def ordered(db: sqlite3.Connection, row: sqlite3.Row, at: str) -> None:
     db.execute("UPDATE pipeline SET stage = 'pilot_ordered', next_step = 'delivery', next_at = NULL, updated_at = ? WHERE person = ?", (at, row["person"]))
 
 
+def placed(db: sqlite3.Connection, company: str | None) -> bool:
+    return db.execute("SELECT 1 FROM outbox WHERE kind = 'pilot_order' AND status = 'sent' AND company = ?", (company,)).fetchone() is not None
+
+
 def not_placed(db: sqlite3.Connection, row: sqlite3.Row) -> None:
     """The order was refused, so the terms bind nobody and the place is free again."""
     _close(db, row["key"].partition("|")[2], "cancelled")
+
+
+def price_moved(db: sqlite3.Connection, row: sqlite3.Row) -> str | None:
+    """How the price in force differs from the one they agreed to, if it does."""
+    terms = db.execute("SELECT content FROM memory WHERE id = ?", (int(row["key"].rpartition("-")[2]),)).fetchone()
+    product = store.get(db, "product", row["product"]) if row["product"] else None
+    if terms is None or product is None:
+        return None
+    now = next((x["amount"] for x in product["prices"] if x["purpose"] == json.loads(terms["content"])["purpose"]), None)
+    return f"they agreed to {row['amount']:g} and the price is now {now:g}" if now is not None and now != row["amount"] else None
+
+
+def correct(db: sqlite3.Connection, row: sqlite3.Row, said: str, at: str) -> None:
+    """They have heard that their order is on its way, and it is not. They hear that from us."""
+    order_id = row["key"].partition("|")[2]
+    old = memory.current(db, "work", ("order_status",), (row["company"],))
+    memory.add(db, scope="work", subject=row["company"], kind="order_status", content=f"Order {order_id}: {said}", source=f"order:{order_id}", at=at, replaces=old[0]["id"] if old else None)
+    events.ingest(db, {"type": "order_status", "prospect": row["person"], "company": row["company"], "state": "not placed", "key": f"correction|{order_id}|{said}",
+                       "note": f"{said} We told them the order was being placed, so correct that plainly. Name no price and no reason that is ours alone."}, at)
 
 
 def track(database: Database, clock: VirtualClock, services: Services) -> None:

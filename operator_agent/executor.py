@@ -112,18 +112,24 @@ class Executor:
         with self.database.write() as db:
             return db.execute("UPDATE events SET status = 'new' WHERE status = 'running'").rowcount
 
-    def work(self) -> int:
-        """Run each waiting event at most once, in the order they arrived for each company."""
+    def work(self, urgent: bool | None = None, most: int | None = None, failed: set[int] | None = None) -> int:
+        """Run waiting events, each at most once, in the order they arrived for each company. `urgent` picks the people who wait for us,
+        or the rest. `failed` remembers across calls what could not be done now."""
         with self.database.read() as db:
             waiting = [(r["seq"], r["company"]) for r in db.execute(
-                "SELECT seq, company FROM events WHERE status = 'new' AND arrived = 1 AND (not_before IS NULL OR not_before <= ?) ORDER BY seq", (self.clock.iso(),))]
+                "SELECT seq, company, type, json_extract(body, '$.kind') AS kind FROM events WHERE status = 'new' AND arrived = 1 AND (not_before IS NULL OR not_before <= ?) ORDER BY seq", (self.clock.iso(),))
+                if urgent is None or events.is_urgent(r["type"], r["kind"]) == urgent]
+        failed = set() if failed is None else failed
         done, behind = 0, set()
         for seq, company in waiting:
-            if company in behind and company is not None:
+            if seq in failed or company in behind and company is not None:
                 continue
             if self.step(seq):
                 done += 1
+                if most and done >= most:
+                    break
             else:
+                failed.add(seq)
                 behind.add(company)
         return done
 
@@ -222,6 +228,9 @@ class Executor:
                 out.append(f"they placed an order: use agree_pilot with their_words {json.dumps(words)}, and name the price")
             if "handoff_owner" in may - done and (words := self._refused(db, output, row)):
                 out.append(f"they ask for {json.dumps(words)}, which we do not offer, and the owner wants to hear of it: use handoff_owner too, with that as the business reason")
+            reply = " ".join(str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply")
+            if reply and "?" not in reply and "handoff_owner" not in done and calls.never_asked(db, row["person"], row["company"]):
+                out.append("we have not asked them anything yet: end the reply with one short question about the first thing that is not known yet")
         return "; ".join(out) or None
 
     @staticmethod
@@ -248,7 +257,7 @@ class Executor:
         if action["tool"] != "request_discount" and (no := _said_no(db, action["tool"], row["person"])) is not None:
             return f"the owner has said no to this, and nothing has changed since: do not ask again. {no}".strip()
         return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]},
-                               reply=next((str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply"), ""))
+                               reply=next((str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply"), ""), event=row["key"])
 
     def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str, ours: bool = True) -> bool:
         """The step failed. Its event waits for another try, and after the last one it is reported.
@@ -263,6 +272,8 @@ class Executor:
                 leases.release(db, row["company"], holder)
             traces.write(db, self.clock.now(), outcome="failed" if last else "will_retry", event=row["seq"], agent=agent["id"],
                          cost_usd=used["cost_usd"], usage=used, why=why, tell=last)
+            if not ours and not db.execute("SELECT 1 FROM traces WHERE outcome = 'model_unreachable' AND id > (SELECT COALESCE(MAX(id), 0) FROM traces WHERE outcome = 'done')").fetchone():
+                traces.write(db, self.clock.now(), outcome="model_unreachable", reason=f"{why}. The agents wait and try again; only what needs no model goes on", tell=True)  # once for each outage
         return False
 
     def _save(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, sections: list[context.Section],

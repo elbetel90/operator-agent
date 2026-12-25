@@ -111,6 +111,9 @@ class Practice:
         return self._yes("calendar_book_call", booking_id=f"b-{slot}", slot=slot) if slot in ("p-d1-1000", "p-d3-1000") else self._no("slot_unavailable")
 
     def crm_upsert_lead(self, stage, **a):
+        before = [x["stage"] for n, x in self.calls[:-1] if n == "crm_upsert_lead" and x["lead_id"] == a["lead_id"]]
+        if stage in ("call_booked", "proposal_sent") and not {"contacted", "qualified"} & set(before):  # as seen on 25 December
+            return {"ok": True, "data": {"status": "error", "replayed": False, "response": {"error": "invalid_stage_transition", "detail": "must contact or qualify before booking or proposing"}, "tool": "crm_upsert_lead"}, "error": None, "grade": None}
         if stage == "pilot_ordered":  # as seen on 25 December: only the order itself moves it there
             return {"ok": True, "data": {"status": "error", "replayed": False, "response": {"error": "invalid_stage_transition", "detail": "pilot_ordered requires submit_delivery_order"}, "tool": "crm_upsert_lead"}, "error": None, "grade": None}
         return self._yes("crm_upsert_lead", stage=stage) if stage in STAGES and a["reason"] else self._no("invalid_args")
@@ -172,6 +175,8 @@ class Script:
             return act(("draft_post", {"text": self.post, "claims": ["ev-ci-gate"]}))
         if "- submit_order:" in system and "pilot_agreed" in prompt:
             return act(("submit_order", {"fields": {"start_week": "week-2"}}))
+        if "- draft_update:" in system and "not placed" in prompt:
+            return act(("draft_update", {"text": "Hello Owen. A correction: your order is not placed yet. The owner looks at it first, and I will not ask anything more of you until then.", "claims": []}))
         if "- qualify:" in system and (who := re.search(r"p\d/p\d-\w+", prompt)):
             return act(("qualify", {"fit": True, "product": "product-a", "signs_met": ["ships"], "signs_unknown": [], "reason": "They ship changes.", "decides": who[0]}))
         if "- draft_reply:" not in system:

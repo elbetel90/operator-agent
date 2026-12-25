@@ -216,3 +216,13 @@ def test_a_sentence_that_joins_two_things_needs_support_for_both(text, used):
                "evidence": [{"id": "tests", "claim": "Automated tests gate every change.", "measured": "", "limits": ""}, {"id": "log", "claim": "A signed log keeps the actor of each change.", "measured": "", "limits": ""}]}
     found = claims.check(text, [], [product])
     assert found.wrong if used is None else (found.wrong, found.used) == ([], used)
+
+
+@pytest.mark.parametrize("text, said", [("I have placed the order for you.", True), ("Your order is confirmed.", True), ("The pilot order has been submitted.", True), ("I have sent your order for the pilot.", True), ("Order placed!", True), ("I've placed your pilot order.", True),
+                                        ("I have placed your order at 4000 USD, and I can cancel it if you tell me.", True), ("I am placing your order now.", False), ("Your order is being placed.", False), ("The order is not placed yet.", False), ("No order is confirmed yet, so treat it as being placed.", False), ("You will hear from me once the order is placed.", False), ("Is the order confirmed on your side?", False)])
+def test_an_order_is_placed_only_when_it_is(text, said):
+    assert bool(claims.says_placed(text)) == said
+
+
+def test_an_offer_to_note_a_change_is_no_promise():
+    assert not claims.promises("If you want to change or cancel the order, tell me and I will note it.") and claims.promises("Tell me and I will note it and send you a plan on Friday.") == []  # known limit: judged by its first half

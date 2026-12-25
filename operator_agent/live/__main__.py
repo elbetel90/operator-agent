@@ -21,12 +21,13 @@ import yaml
 
 from ..front_door.store import Store
 from ..front_door.tools import newest
-from ..openrouter import connect, settings
+from ..model import ModelError
+from ..openrouter import NoKey, OpenRouter, connect, settings
 from . import mapping
 from .runs import DOOR, LOCAL, alone, end_with_parent, halt
 from .status import status
 from .supervisor import Supervisor
-from .worker import Worker
+from .worker import Worker, beside
 
 
 def _until_told(stopping: threading.Event) -> None:
@@ -67,13 +68,34 @@ def _console(local: Path, kind: str, change: dict | None = None) -> str:
     return "the worker starts again within a few seconds, with everything that came in meanwhile"
 
 
+def short_of(model: OpenRouter, needs: float) -> str | None:
+    """Why the agents would run dry, asked before any event is taken."""
+    left = model.spend.limit - model.spend.total()
+    if left < needs:
+        return f"live_limit_usd in models.yaml has {max(left, 0):.2f} USD left and a start needs {needs:.2f}"
+    try:
+        credit = model.credit()
+    except ModelError as e:
+        return f"the model provider does not accept or answer the key: {e}"
+    return f"the model key has {max(credit, 0):.2f} USD left and a start needs {needs:.2f}: raise its limit at the provider" if credit is not None and credit < needs else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="operator_agent.live", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", nargs="?", default="status", choices=("run", "status", "tools", "check", "stop", "resume", "put", "work"))
     parser.add_argument("entry", nargs="*", metavar="KIND FILE")
+    parser.add_argument("--anyway", action="store_true", help="with `run`: start although the models have too little credit, so that events are still taken")
     parser.add_argument("--local", type=Path, default=LOCAL, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.command == "run":
+        if settings().get("live_limit_usd") and not args.anyway:
+            try:
+                short = short_of(connect(live=True), settings().get("live_needs_usd", 0))
+            except NoKey as e:
+                short = str(e)
+            if short:
+                print(f"not started: {short}. `run --anyway` starts all the same.", file=sys.stderr)
+                return 1
         lock = alone(args.local, "supervisor")
         (args.local / "logs").mkdir(exist_ok=True)
         _log(args.local / "logs" / "supervisor.log")
@@ -86,7 +108,7 @@ def main() -> int:
     elif args.command == "work":
         lock = alone(args.local, "worker")
         _log()
-        worker = Worker(args.local, lambda: connect(live=True))
+        worker = Worker(args.local, lambda: connect(live=True), aside=beside())
         _until_told(worker.stopping)
         end_with_parent(worker.stopping)
         worker.loop()

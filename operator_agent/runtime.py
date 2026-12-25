@@ -18,7 +18,7 @@ from .registry import store
 from .services import Services
 from .shown import show
 
-MAX_ROUNDS = 200
+MAX_ROUNDS = 5000  # one step each
 RECORD_SWITCH, CANCEL_SWITCH = "optout_record_with_ack", "reply_ends_follow_ups"
 
 
@@ -125,6 +125,7 @@ class Operator:
         if event.get("read"):  # the owner answered, and the answer has become entries already
             self._by_code(db, seq, "people_answer", "the owner's own words")
         memory.add(db, scope="business", subject=event["from"], kind="said", content=f"Asked: {asked['question']} Answered: {event['text']}", source=f"event:{seq}", at=self.clock.iso(), confidence="stated")
+        lead.go_on(db, self.clock.now(), self.clock.iso())
 
     def _forget(self, db: sqlite3.Connection, person: str, seq: int) -> None:
         people.record_optout(db, person, f"event:{seq}", self.clock.iso())
@@ -198,6 +199,7 @@ class Operator:
         """Start each follow-up that is due. Two sweeps name the same follow-up alike, so it starts once."""
         self.outbox.recheck(db, ("held",))
         begun = lead.sweep(db, self.clock) if self.services.people else []  # without a way to the owner there is no campaign
+        begun += lead.go_on(db, self.clock.now(), self.clock.iso())
         started, gone = [], leases.release_expired(db, self.clock.now())
         late = self.outbox.expire(db)
         for r in due_follow_ups(db, self.clock.now()):
@@ -215,16 +217,40 @@ class Operator:
                 "owner_told": bool(self.services.people) and self.outbox.notify(db)}
         return {k: v for k, v in done.items() if v} or "nothing to do"
 
-    def work(self) -> None:
+    def work(self, news: Callable[[], Any] | None = None) -> None:
+        """Do what there is to do, one step at a time and the most urgent first. After each step we look at what came in meanwhile, so a request
+        to stop or a new message never waits behind our own plans."""
         with self.database.read() as db:
             stopped = control.stopped(db, self.guards_off)
         if not stopped:
             calls.refresh(self.database, self.clock, self.services)
+        failed: set[Any] = set()
+        steps = (lambda: self.executor.work(urgent=True, most=1, failed=failed),  # who wrote to us or ordered
+                 lambda: self.outbox.send_due(self.services, self.hooks, "awaited", most=1),
+                 lambda: self.outbox.send_due(self.services, self.hooks, "rest", most=1),
+                 lambda: self.executor.work(urgent=False, most=1, failed=failed),  # what we start ourselves
+                 lambda: 0 if asking else self.outbox.send_due(self.services, self.hooks, "questions", most=1),  # slow: one at a time, when nobody waits
+                 self._let_go)
         for _ in range(MAX_ROUNDS):
-            if not self.executor.work() + self.outbox.send_due(self.services, self.hooks):
-                show(self.database, self.clock, self.services, self.guards_off)
+            self._show(failed)  # who wrote, who asked us to stop and what was just decided: before we read or write anything more
+            asking = bool(self.outbox.asking)  # seen before the news: what the last one brought is looked at before the next one leaves
+            if news and news():
+                self._show(failed)
+            if not any(step() for step in steps):
                 return
         raise RuntimeError("the work does not settle")
+
+    def _show(self, failed: set[Any]) -> int:
+        return show(self.database, self.clock, self.services, self.guards_off, failed)
+
+    def _let_go(self) -> int:
+        """What waited for the answers of the owner's people goes on as soon as they are there, and not at the next heartbeat."""
+        with self.database.write() as db:
+            if control.stopped(db, self.guards_off) or not lead.running(db) or lead.not_ready(db, self.clock.now()):
+                return 0
+            held = [r["id"] for r in db.execute("SELECT id FROM outbox WHERE status = 'held' ORDER BY id")]
+            moved = sum(self.outbox.settle(db, id) != "held" for id in held)
+            return moved + bool(self.services.posts and posts.begin(db, self.clock.now(), self.clock.iso()))
 
     def recover(self) -> None:
         self.executor.recover()  # sends that were cut short are looked up in `send_due`

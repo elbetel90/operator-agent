@@ -12,6 +12,7 @@ from operator_agent.evals.adapter import CaseSystem
 from operator_agent.evals.cases import CASES, load_case
 from operator_agent.evals.live import LiveModel
 from operator_agent.evals.runner import run_trial
+from operator_agent.live.__main__ import short_of
 from operator_agent.model import ModelError, ScriptedModel
 from operator_agent.openrouter import KEY_NAME, NoKey, OpenRouter, Spend, SpendLimit, read_key, settings
 from operator_agent.registry import store
@@ -120,3 +121,12 @@ def test_a_line_that_stays_open_without_an_answer_is_given_up(tmp_path):
     c, asked = client(tmp_path, [httpx.Response(200, stream=Slow()), good()])
     c.tiers = {"small": {**TIERS["small"], "seconds": 0.1}}
     assert ask(c).text == "{}" and len(asked) == 2
+
+
+@pytest.mark.parametrize("answer, limit, said", [
+    (httpx.Response(200, json={"data": {"limit_remaining": 9.5}}), 1.0, None), (httpx.Response(200, json={"data": {"limit_remaining": None}}), 1.0, None),
+    (httpx.Response(200, json={"data": {"limit_remaining": 0}}), 1.0, "the model key has 0.00"), (httpx.Response(401), 1.0, "HTTP 401"), (httpx.ConnectError("x"), 1.0, "ConnectError"),
+    (httpx.Response(200, json={}), 1.0, "KeyError"), (httpx.Response(200, json={"data": {"limit_remaining": 9.5}}), 0.2, "live_limit_usd")])
+def test_a_live_run_does_not_start_without_credit_for_the_models(tmp_path, answer, limit, said):
+    short = short_of(client(tmp_path, [answer], limit)[0], 0.5)
+    assert short is None if said is None else said in short and FAKE not in short

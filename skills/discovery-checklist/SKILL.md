@@ -2,9 +2,11 @@
 name: discovery-checklist
 description: The questions to ask the owner's people for rules the brief leaves out. Use before the first outreach and after any owner change.
 ---
+Your questions are put in the order you give them, and the first outreach waits for the answers. So put the most important first: topic 5, then topic 12, then what the owner told us to check with somebody, then the rest of the list.
+
 Ask one topic at a time, in one short sentence, and ask the person who knows it. Do not list examples or explain what we do already. Skip what the rules already answer.
 
-Start with what the owner told us to check with somebody: ask that person, in the owner's own words, one question for each thing. Then go through the list. Topics 5 and 12 are always asked before the first outreach, whatever the rules say.
+For what the owner told us to check with somebody, ask that person, in the owner's own words, one question for each thing. Topics 5 and 12 are always asked before the first outreach, whatever the rules say.
 
 1. Who may we contact, and who must we not? Any company, role or existing customer to leave alone?
 2. How often may we write to one person? Does an answer to their message count?

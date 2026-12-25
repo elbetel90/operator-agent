@@ -38,6 +38,10 @@ product:
   capacity: {count: 1, per: at_once}
   lead_time: not stated
   agents: [research, outreach, conversation, pilot, publisher]
+product_when_not_said:  # careful words, so that a short brief can still be sold from; the owner is told that they were not stated
+  for_whom: Whoever has the need that this product answers.
+  fit_signs:
+    - {id: need, text: "They have told us of a need that this product answers."}
 rule:
   scope: business
   check: {kind: advice}

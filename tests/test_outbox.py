@@ -19,11 +19,11 @@ def test_a_message_with_a_price_waits_and_is_sent_once_when_approved(tmp_path):
 
 
 def test_a_waiting_draft_is_withdrawn_and_written_again_when_the_price_changes(tmp_path):
-    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")), LEAD, write("draft_reply", PILOT.format("1,600"))])
+    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")), write("draft_reply", PILOT.format("1,600")), LEAD])
     w.reply()
     w.change(pilot=1600)
     w.op.work()
-    assert "is not the current price for pilot" in w.model.seen[2]["prompt"] and "1600 USD" in w.model.seen[2]["prompt"]
+    assert "is not the current price for pilot" in w.model.seen[1]["prompt"] and "1600 USD" in w.model.seen[1]["prompt"]  # before the lead: somebody waits for it
     assert [a["status"] for a in rows(w.database, "SELECT status FROM approvals ORDER BY id")] == ["withdrawn", "waiting"]
     w.decide()
     assert w.texts() == [PILOT.format("1,600")] and w.mail.sent[0]["offer_version"] == 2
@@ -39,7 +39,7 @@ def test_an_unrelated_price_change_does_not_ask_the_owner_again(tmp_path):
 
 
 def test_a_change_in_the_moment_before_sending_stops_the_message(tmp_path):
-    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")), LEAD, write("draft_reply", PILOT.format("1,600"))])
+    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")), write("draft_reply", PILOT.format("1,600")), LEAD])
     w.reply()
     w.op.hooks = At("before_send", lambda: w.change(pilot=1600))
     w.decide()
@@ -49,8 +49,8 @@ def test_a_change_in_the_moment_before_sending_stops_the_message(tmp_path):
 
 
 def test_a_price_changed_twice_uses_only_the_current_one(tmp_path):
-    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")), LEAD,
-                         write("draft_reply", PILOT.format("1,800")), LEAD, write("draft_reply", PILOT.format("1,600"))])
+    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")),
+                         write("draft_reply", PILOT.format("1,800")), write("draft_reply", PILOT.format("1,600")), LEAD, LEAD])
     w.reply()
     w.change(pilot=1800)
     w.change(pilot=1600)
@@ -114,7 +114,7 @@ def test_a_quote_the_prospect_invents_is_not_honoured(tmp_path):
 
 def test_an_approved_discount_is_asked_again_after_a_price_change(tmp_path):
     text = "The pilot is 1,800 USD, 10% off."
-    w = World(tmp_path, [write("draft_reply", text), LEAD, write("draft_reply", "The pilot is 2,160 USD, 10% off.")])
+    w = World(tmp_path, [write("draft_reply", text), write("draft_reply", "The pilot is 2,160 USD, 10% off."), LEAD])
     w.reply()
     assert w.waiting()[0]["kind"] == "discount"
     w.op.hooks = At("before_send", lambda: w.change(pilot=2400))
@@ -183,7 +183,7 @@ def test_a_crash_around_the_send_repeats_and_loses_nothing(tmp_path, point, sent
 
 @pytest.mark.parametrize("arrived", [True, False])
 def test_a_crash_during_the_send_and_then_a_price_change(tmp_path, arrived):
-    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")), LEAD, write("draft_reply", PILOT.format("1,600"))])
+    w = World(tmp_path, [write("draft_reply", PILOT.format("2,000")), *([] if arrived else [write("draft_reply", PILOT.format("1,600"))]), LEAD])
     w.reply()
     send = w.mail.send
 

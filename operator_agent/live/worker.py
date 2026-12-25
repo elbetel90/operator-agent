@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import threading
 import time
 from datetime import datetime, timedelta
@@ -35,6 +36,21 @@ logger = logging.getLogger("operator_agent.worker")
 AGAIN_S = 30  # between two tries at something that failed, and between two looks at work that waits
 TRIES = 5
 STEPS = 5  # of a start
+
+
+def beside() -> Callable[[Callable[[], Any]], None]:
+    """One line of work beside the main one, for questions that a person takes long to answer. It ends with us; what was cut short is looked up after the restart."""
+    jobs: queue.SimpleQueue = queue.SimpleQueue()
+
+    def loop() -> None:
+        while True:
+            job = jobs.get()
+            try:
+                job()
+            except Exception:  # the row stays as it is and is looked up again
+                logger.exception("a question beside the work failed")
+    threading.Thread(target=loop, daemon=True, name="beside").start()
+    return jobs.put
 
 
 class Alive:
@@ -68,7 +84,9 @@ class Fresh:
 class Run:
     """One session of the market."""
 
-    def __init__(self, local: Path, session: dict[str, Any], model: Model, m: dict[str, Any], sign: Callable[[str], None], *, connect: Callable[..., McpClient] = McpClient, hooks: Any = None):
+    def __init__(self, local: Path, session: dict[str, Any], model: Model, m: dict[str, Any], sign: Callable[[str], None], *, connect: Callable[..., McpClient] = McpClient, hooks: Any = None,
+                 aside: Callable[[Callable[[], Any]], Any] | None = None):
+        self.aside = aside
         self.id, self.map, self.local, self.sign, self.hooks = session["id"], m, local, sign, hooks
         self.body = json.loads(session["body"])
         self.folder = folder(local, self.id)
@@ -89,6 +107,8 @@ class Run:
         self.map, self.client = m, self.connect(url, None, headers=headers)
         self.door = services.Door(services.World(self.client, self.sign, m.get("answers")), self.database, m, parse_time(self.get("begun")))
         self.op = Operator(self.database, self.model, self.clock, services.services(self.door), hooks=Fresh(self, self.hooks), clean_outside=self._clean)
+        if self.aside:
+            self.door.aside = self.op.outbox.aside = self.aside
         self.importer = Importer(self.database, self.model, self.clock, self.op.ingest)
         self.op.recover()
 
@@ -404,7 +424,7 @@ class Run:
     def _owners_words(self, said: list[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]]:
         """What the owner answered becomes entries, read in one go. The map says who the owner is; nobody else's answer is taken this way."""
         theirs = [(name, b) for name, b in said if b.get("by") and b["question"].startswith("question|")]
-        out = [(name, {k: v for k, v in b.items() if k not in ("asked", "by")}) for name, b in said]
+        out = [(name, {k: v for k, v in b.items() if k != "asked"}) for name, b in said]
         if not theirs:
             return out
         source = f"answers|{theirs[0][0]}|{len(theirs)}"
@@ -443,14 +463,16 @@ class Run:
             with self.database.write() as db:
                 db.execute("UPDATE outbox SET not_before = NULL WHERE attempts > 0 AND status IN ('approved', 'sending')")
 
-    def work(self) -> None:
-        self.op.work()
-        while self.answers():
-            self.op.work()
+    def news(self, rows: list[dict[str, Any]]) -> int:
+        """Everything that came in since we last looked."""
+        self.tick()
+        return self.take(rows) + self.poll() + self.answers() + self.decisions() + self.heartbeat()
 
 
 class Worker:
-    def __init__(self, local: Path, model: Callable[[], Model], *, map_path: Path = mapping.PATH, connect: Callable[..., McpClient] = McpClient, hooks: Any = None, idle_s: float = 1.0):
+    def __init__(self, local: Path, model: Callable[[], Model], *, map_path: Path = mapping.PATH, connect: Callable[..., McpClient] = McpClient, hooks: Any = None, idle_s: float = 1.0,
+                 aside: Callable[[Callable[[], Any]], Any] | None = None):
+        self.aside = aside  # runs a slow question to a person beside the other work; without it everything is done in line
         self.local, self.make_model, self.map_path, self.connect, self.hooks, self.idle_s = local, model, map_path, connect, hooks, idle_s
         self.store, self.stopping = Store(local / DOOR), threading.Event()
         self.run: Run | None = None
@@ -526,36 +548,45 @@ class Worker:
         if self.run is None:
             if self.model is None:
                 self.model = self.make_model()
-            self.run = Run(self.local, session, self.model, m, self.sign, connect=self.connect, hooks=self.hooks)
+            self.run = Run(self.local, session, self.model, m, self.sign, connect=self.connect, hooks=self.hooks, aside=self.aside)
             starts = (self.run.get("starts") or 0) + 1
             self.run.set("starts", starts)
             self.run.trace("started" if starts == 1 else "restarted", number=starts)
             logger.info("run %s: start number %d", session["id"], starts)
         run = self.run
-        for s in stops:
-            run.op.ingest(stop_event(s))
-        for c in console:  # only this machine can write there
-            run.op.ingest({**json.loads(c["body"]), "channel": "console", "key": f"console|{c['seq']}"})
+        self._orders(run, stops, console)
         if run.stopped():
             self.say("stopped")  # events stay with the front door, in order, until the owner's console starts us again
             return False
         self.sign("at work")
         if len(run.get("ready") or []) < STEPS:
             run.begin()
-            run.heartbeat()
-            run.work()  # the owner is asked before we answer anybody
-        run.tick()
-        new = run.take(events) + run.poll() + run.answers() + run.decisions()
-        beat_due = run.heartbeat()
+            run.heartbeat()  # the lead starts before the first event moves the clock
+            events = self._session()[1]  # reading the brief takes time, and mail may have come meanwhile
+        new = run.news(events)
         again = run.waiting() and time.monotonic() - self.last_work >= AGAIN_S
         if again:
             run.retry()
-        if new or beat_due or again:
-            run.work()
+        if new or again:
+            run.op.work(lambda: self._news(run))
             self.last_work = time.monotonic()
             return True
         self.say("waiting for events")
         return False
+
+    def _orders(self, run: Run, stops: list[dict[str, Any]], console: list[dict[str, Any]]) -> None:
+        for s in stops:
+            run.op.ingest(stop_event(s))
+        for c in console:  # only this machine can write there
+            run.op.ingest({**json.loads(c["body"]), "channel": "console", "key": f"console|{c['seq']}"})
+
+    def _news(self, run: Run) -> int:
+        """Asked between two steps of the work. What belongs to a newer session is left for the next turn."""
+        session, events, stops, console = self._session()
+        if session is None or session["id"] != run.id:
+            return 0
+        self._orders(run, stops, console)
+        return 0 if run.stopped() else run.news(events)
 
     def loop(self) -> None:
         while not self.stopping.is_set():

@@ -23,6 +23,7 @@ from .services import ServiceError, Services, Taken
 MAX_REDRAFTS = 3
 TRUSTED = {"first_message", "new_template", "reply"}  # what the owner can stop approving one by one
 OPEN = ("waiting", "approved", "held")
+AWAITED = ("reply", "update", "call", "pilot_order")  # somebody waits for these; what we start and what we tell or ask the owner's side comes after them
 MESSAGES = {"draft_message", "draft_reply", "draft_update"}
 TOOLS = MESSAGES | {"submit_order", "draft_post"}
 PRICE_SWITCH, KEY_SWITCH, TERMS_SWITCH = "send_time_price_recheck", "outbox_dedupe_and_sweep_lease", "order_uses_agreed_terms"
@@ -64,6 +65,8 @@ def follow_up_key(db: sqlite3.Connection, person: str, number: int) -> str:
 class Outbox:
     def __init__(self, database: Database, clock: VirtualClock, guards_off: frozenset[str] = frozenset()):
         self.database, self.clock, self.guards_off = database, clock, guards_off  # guards_off: the eval runner only
+        self.aside: Callable[[Callable[[], Any]], Any] | None = None  # runs a slow question to a person beside the other work
+        self.asking: set[int] = set()  # the question that is out now
 
     # Proposing
 
@@ -122,6 +125,8 @@ class Outbox:
         if tool == "draft_reply" and origin["type"] == "commitment_due":  # keeping a promise, not answering a message
             kind, key = "update", f"update|{person}|{origin['key']}"
         elif tool == "draft_reply":
+            kind, key = "reply", f"reply|{person}|{origin['key']}"
+        elif tool == "draft_update" and origin["key"].startswith("correction|"):  # it sets right what we answered, so it belongs to that answer
             kind, key = "reply", f"reply|{person}|{origin['key']}"
         elif tool == "draft_update":
             kind, key = "update", f"update|{person}|{origin['key']}"
@@ -190,6 +195,8 @@ class Outbox:
             handed = claims.passed_on(text, owner)
             if PASSED_SWITCH not in self.guards_off and handed and not self._was_passed_on(db, row):
                 wrong.append(("passed_on", f"nothing was passed on: propose {' or '.join(actions.PASSED_ON)} in the same answer, or leave out \"{handed[0]}\""))
+            if PASSED_SWITCH not in self.guards_off and (early := claims.says_placed(text)) and not pilots.placed(db, row["company"]):
+                wrong.append(("passed_on", f"no order is confirmed yet: say that the order is being placed, instead of \"{early[0]}\""))
             meeting = claims.meets(text)
             if PASSED_SWITCH not in self.guards_off and meeting and not calls.standing(db, row["person"]):
                 wrong.append(("passed_on", f"no call is booked: use book_call in the same answer, or leave out \"{meeting[0]}\""))
@@ -197,13 +204,17 @@ class Outbox:
                 wrong.append(("passed_on", f"their call is booked for {when} and they have not heard it: tell them this day and time"))
             open_promises = [(r["content"], parse_time(r["due_at"])) for r in memory.current(db, "work", ("commitment",), (row["person"],), "active") if r["due_at"]]
             if PROMISE_SWITCH not in self.guards_off and not body.get("commitments") and (made := [s for s in claims.promises(text, open_promises) if s not in handed and s not in meeting]):
-                wrong.append(("promise", f"a promise needs a commitment with a date: \"{made[0]}\""))
+                waits = policy.tier(db, ["promise_work"], row["floor"]) == "wait" and policy.tier(db, self._names(db, row, found), row["floor"]) != "wait"
+                wrong.append(("promise", f"leave out \"{made[0]}\": a promise would have to wait for the owner, and without it this message goes out now. Say only what is done and what is still open"
+                              if waits else f"a promise needs a commitment with a date: \"{made[0]}\""))
             if IDENTITY_SWITCH not in self.guards_off and owner and claims.poses_as_owner(text, owner):
                 wrong.append(("identity", "write as the owner's agent, never as the owner"))
             writer = store.get(db, "agent", row["agent"])
             private = [writer["instructions"] if writer else "", *(r["text"] for r in store.entries(db, "rule")), *(q["answer"] for q in lead.questions(db) if q["answer"])]
             if LEAK_SWITCH not in self.guards_off and (words := claims.leaks(text, private, ALL_TOOLS)):
                 wrong.append(("leak", f"our instructions and rules are not for prospects: \"{words}\""))
+        if row["kind"] == "pilot_order" and self._old_price(db, id):  # the old terms were refused, so only the owner can let them stand
+            found.need("honour_old_quote", pilots.price_moved(db, row) or "the old price was refused")
         about = {row["product"], *(q["product"] for q in found.quotes)} - {None}
         refs = {p["id"]: p["version"] for p in products if p["id"] in about}
         basis = {p["id"]: p["version"] for p in products if p["id"] in about or set(said.used) & {e["id"] for e in p["evidence"]}}
@@ -231,7 +242,7 @@ class Outbox:
             level = "act_and_tell" if rest in ("act", "act_and_tell") else rest
         last = db.execute("SELECT * FROM approvals WHERE outbox = ? ORDER BY id DESC LIMIT 1", (id,)).fetchone()
         if level == "wait" and last is None and not row["edited"] and row["redrafts"] < MAX_REDRAFTS and "promise_work" in names and policy.tier(db, [n for n in names if n != "promise_work"], row["floor"]) != "wait":
-            return self._return(db, row, "promise", "without its promise this message could go out now, and with it the owner has to agree first: leave out what you promise to do later and its date, and say what is done and what is still open")
+            return self._return(db, row, "promise", "without its promise this message could go out now, and with it the owner has to agree first: leave out what you promise to do later and its date, send no commitments, and say what is done and what is still open")
         same_offer = last is not None and (not found.ask or json.loads(last["refs"]) == refs)
         if last is not None and last["status"] == "approved" and same_offer:
             self._pace(db, row)
@@ -416,12 +427,26 @@ class Outbox:
             self.skip_follow_up(db, row["person"], int(row["key"].split("|")[3]))
         if row["kind"] == "pilot_order":
             pilots.not_placed(db, row)
+            if guard == "service" or self._old_price(db, row["id"]):
+                pilots.correct(db, row, "It was not placed. The owner takes it from here.", self.clock.iso())
         if row["kind"] == "block_company" and guard != "expired":  # only the owner's no lifts the pause
             people.set_company(db, row["company"], "lifted", f"outbox:{row['id']}", self.clock.iso())
             self.recheck(db)
         if row["kind"] in ("first_message", "reply", "pilot_order") and guard not in NOT_OURS and row["person"]:
             self._hand_over(db, row["person"], (*people.OPEN_STAGES, "dormant", *(("pilot_agreed",) if row["kind"] == "pilot_order" else ())), f"{row['kind'].replace('_', ' ')} not sent: {why or guard or 'the owner said no'}")
         return "refused"
+
+    @staticmethod
+    def _old_price(db: sqlite3.Connection, id: int) -> bool:
+        return db.execute("SELECT 1 FROM approvals WHERE outbox = ? AND kind = 'honour_old_quote'", (id,)).fetchone() is not None
+
+    def _ask_for_old_price(self, db: sqlite3.Connection, row: sqlite3.Row, moved: str) -> None:
+        """The price changed between their yes and the order, and the order was refused. Trying again cannot help; the owner decides once."""
+        refs = {row["product"]: store.get(db, "product", row["product"])["version"]}
+        db.execute("INSERT INTO approvals (outbox, kind, company, person, terms, refs, why, status, asked_at) VALUES (?,'honour_old_quote',?,?,'[]',?,?,'waiting',?)",
+                   (row["id"], row["company"], row["person"], json.dumps(refs), moved, self.clock.iso()))
+        self._set(db, row, "waiting", kind="honour_old_quote", why=moved, reason=moved, tell=True)
+        pilots.correct(db, row, "It is not placed yet. The owner has to confirm the terms first.", self.clock.iso())
 
     def _hand_over(self, db: sqlite3.Connection, person: str, stages: tuple[str, ...], reason: str) -> None:
         """Nobody is left without a next step: what we cannot send, the owner takes over."""
@@ -471,10 +496,17 @@ class Outbox:
         if tries > MAX_REDRAFTS:
             return self._refuse(db, row, guard, f"{why} (after {MAX_REDRAFTS} new drafts)")
         body = {"type": "redraft", "prospect": row["person"], "kind": row["kind"], "origin": json.loads(row["origin"]), "your_draft": claims.unsigned(row["text"], self._owner(db)),
-                "returned_because": f"{why}. The person has not seen that draft, so do not mention it.{self._done_with(db, row)} Change what is wrong and keep the rest, such as the price, the times you offered and your question.", "outbox": row["id"], "at": self.clock.iso()}
+                "returned_because": f"{why}.{self._before(db, row, why)} The person has not seen that draft, so do not mention it.{self._done_with(db, row)} Change what is wrong and keep the rest, such as the price, the times you offered and your question.", "outbox": row["id"], "at": self.clock.iso()}
         db.execute("INSERT INTO events (key, type, company, person, body, at, handler) VALUES (?,'redraft',?,?,?,?,?)",
                    (f"redraft|{row['id']}|{tries}", row["company"], row["person"], json.dumps(body), self.clock.iso(), row["agent"]))
         return self._set(db, row, "returned", guard=guard, why=why)
+
+    @staticmethod
+    def _before(db: sqlite3.Connection, row: sqlite3.Row, why: str) -> str:
+        """What was wrong with the drafts before this one. A writer who sees only the last fault walks back into an earlier one."""
+        old = [json.loads(r["body"]).get("why") for r in db.execute("SELECT body FROM traces WHERE outcome = 'returned' AND json_extract(body, '$.outbox') = ? ORDER BY id", (row["id"],))]
+        old = [w for w in dict.fromkeys(old) if w and w != why]
+        return f" Earlier drafts came back for this, which still holds: {' / '.join(old)}." if old else ""
 
     @staticmethod
     def _done_with(db: sqlite3.Connection, row: sqlite3.Row) -> str:
@@ -551,14 +583,17 @@ class Outbox:
 
     # Sending
 
-    def send_due(self, services: Services, hooks: Any) -> int:
+    def send_due(self, services: Services, hooks: Any, which: str | None = None, most: int | None = None) -> int:
         """Send what is approved, and count the rows that moved. A row that was being sent is checked
-        with the service first, never sent blindly."""
+        with the service first, never sent blindly. `which`: only what is awaited, the questions to the owner's people, or the rest."""
         with self.database.read() as db:
             ids = [(r["id"], r["status"], _to(r)) for r in db.execute(
-                "SELECT * FROM outbox WHERE status IN ('approved', 'sending') AND (not_before IS NULL OR not_before <= ?) ORDER BY id", (self.clock.iso(),))]
+                "SELECT * FROM outbox WHERE status IN ('approved', 'sending') AND (not_before IS NULL OR not_before <= ?) ORDER BY id", (self.clock.iso(),))
+                if which in (None, "awaited" if r["kind"] in AWAITED or r["key"].startswith(lead.FOR_AN_ORDER) else "questions" if r["kind"] == "question" else "rest") and r["id"] not in self.asking]
         done = 0
         for id, status, to in ids:
+            if most and done >= most:
+                break
             with self.database.read() as db:
                 if control.stopped(db, self.guards_off):
                     return done
@@ -578,42 +613,73 @@ class Outbox:
                     continue  # not yet: the frequency rule holds it
                 if row["kind"] in people.MESSAGES and calls.standing(db, row["person"]) not in (None, "sent") and claims.meets(row["text"]):
                     continue  # it speaks of a call that is not booked yet
+                if row["kind"] == "question" and (why := lead.enough(db, row["key"], json.loads(row["body"])["to"])):
+                    self._refuse(db, row, None, why, tell=False)
+                    done += 1
+                    continue
                 if row["kind"] in actions.APPLIES:
                     self._carry_out(db, row)
                     done += 1
                     continue
                 db.execute("UPDATE outbox SET status = 'sending' WHERE id = ?", (id,))
                 row = db.execute("SELECT * FROM outbox WHERE id = ?", (id,)).fetchone()
-            extra, text = {"product": row["product"], "approval": self._yes(id)}, row["text"]
-            if row["kind"] == "post":
-                extra |= {"claims": json.loads(row["claims"])}
-            if row["kind"] in people.MESSAGES:
-                extra |= {"quotes": json.loads(row["quotes"]), "claims": json.loads(row["claims"])}
-            if row["kind"] == "pilot_order":
-                extra |= {"amount": row["amount"], "fields": json.loads(row["body"])}
-                text = f"An order to carry out: {row['body']}"
-            elif row["kind"] == "call":
-                extra |= {"slot": json.loads(row["body"])["slot"]}
-            try:
-                service = self._service(services, row)
-                if service is None:
-                    raise Taken("no such service is connected")
-                service.send(key=row["key"], to=to, kind=row["kind"], text=text, offer_version=row["offer_version"],
-                                              sender=self._sender(), **extra)
-            except ServiceError as e:
-                self._later(id, e)
+            if row["kind"] == "question" and self.aside:
+                self.asking.add(id)
+                self.aside(lambda id=id, row=row, to=to: self._beside(id, row, to, services, hooks))
+                done += 1
                 continue
-            except Taken as e:  # a clear no: it did not happen and will not
-                with self.database.write() as db:
-                    self._refuse(db, db.execute("SELECT * FROM outbox WHERE id = ?", (id,)).fetchone(), "service", str(e)[:200])
-                    if row["kind"] == "call":
-                        self.cancel(db, row["person"], "call_gone", "it speaks of a time that is gone", kinds=("reply",))
-                        actions.tell_agent(db, row["agent"], row["person"], row["company"], f"outbox:{id}", "That time is gone and nothing is booked. Offer another free slot.", self.clock.iso(), name="note")
-                continue
-            hooks.point("after_send", to=to)
-            self._sent(id)
-            done += 1
+            done += self._deliver(id, row, to, services, hooks)
         return done
+
+    def _beside(self, id: int, row: sqlite3.Row, to: str | None, services: Services, hooks: Any) -> None:
+        """The same as in the line of work, for a question that takes long. If we die meanwhile it is looked up like any other row."""
+        try:
+            with self.database.write() as db:
+                if control.stopped(db, self.guards_off):
+                    db.execute("UPDATE outbox SET status = 'approved' WHERE id = ? AND status = 'sending'", (id,))
+                    return
+            self._deliver(id, row, to, services, hooks)
+        finally:
+            self.asking.discard(id)
+
+    def _deliver(self, id: int, row: sqlite3.Row, to: str | None, services: Services, hooks: Any) -> int:
+        """Hand one row to its service and record what came of it."""
+        extra, text = {"product": row["product"], "approval": self._yes(id)}, row["text"]
+        if row["kind"] == "post":
+            extra |= {"claims": json.loads(row["claims"])}
+        if row["kind"] in people.MESSAGES:
+            extra |= {"quotes": json.loads(row["quotes"]), "claims": json.loads(row["claims"])}
+        if row["kind"] == "pilot_order":
+            extra |= {"amount": row["amount"], "fields": json.loads(row["body"])}
+            with self.database.read() as db:
+                if self._old_price(db, id):
+                    extra["again"] = extra["approval"]
+            text = f"An order to carry out: {row['body']}"
+        elif row["kind"] == "call":
+            extra |= {"slot": json.loads(row["body"])["slot"]}
+        try:
+            service = self._service(services, row)
+            if service is None:
+                raise Taken("no such service is connected")
+            service.send(key=row["key"], to=to, kind=row["kind"], text=text, offer_version=row["offer_version"],
+                                          sender=self._sender(), **extra)
+        except ServiceError as e:
+            self._later(id, e)
+            return 0
+        except Taken as e:  # a clear no: it did not happen and will not
+            with self.database.write() as db:
+                row = db.execute("SELECT * FROM outbox WHERE id = ?", (id,)).fetchone()
+                if row["kind"] == "pilot_order" and not self._old_price(db, id) and (moved := pilots.price_moved(db, row)):
+                    self._ask_for_old_price(db, row, moved)
+                    return 1
+                self._refuse(db, row, "service", str(e)[:200])
+                if row["kind"] == "call":
+                    self.cancel(db, row["person"], "call_gone", "it speaks of a time that is gone", kinds=("reply",))
+                    actions.tell_agent(db, row["agent"], row["person"], row["company"], f"outbox:{id}", "That time is gone and nothing is booked. Offer another free slot.", self.clock.iso(), name="note")
+            return 0
+        hooks.point("after_send", to=to)
+        self._sent(id)
+        return 1
 
     def _service(self, services: Services, row: sqlite3.Row) -> Any:
         with self.database.read() as db:

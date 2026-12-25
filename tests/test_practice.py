@@ -21,8 +21,9 @@ YES = ("p1-yes", "mail.received", {"body": "I agree to the pilot at that price. 
 
 
 class Live:
-    def __init__(self, path, world=None):
+    def __init__(self, path, world=None, post=None):
         self.local, self.world, self.model = path / "local", world or Practice(), Script()
+        self.model.post = post or self.model.post
         self.store, self.worker = Store(self.local / "front-door.sqlite"), self._worker()
         self.call("start_session", {"run_id": "run-1", **SESSION})
         self.turn()
@@ -336,8 +337,7 @@ def test_a_post_goes_to_the_page_once_a_week_with_its_evidence(tmp_path):
     ("Verified Change Delivery guarantees that no bug ever reaches production.", "supports"),
     ("What slows your reviews?", "evidence shows")])
 def test_a_post_that_breaks_a_rule_never_reaches_the_page(tmp_path, text, why):
-    live = Live(tmp_path)
-    live.model.post = text
+    live = Live(tmp_path, post=text)
     live.give(*EVENTS)
     assert not public(live.world)
     [row] = live.rows("SELECT * FROM outbox WHERE kind = 'post'")
@@ -414,3 +414,127 @@ def test_a_need_we_refuse_reaches_the_owner_even_when_the_agent_forgets_it(tmp_p
     live = Live(tmp_path / "none")
     live.give(*EVENTS)
     assert stages(live.world).get("p3") != "handed_to_owner"  # no rule of the owner asks for it
+
+
+@pytest.fixture
+def moved(tmp_path, monkeypatch):
+    """The owner raises the price between their yes and the order, and the market takes no order below it without the owner's yes."""
+    world = Practice()
+    live = Live(tmp_path, world)
+    book, tries = Practice.calendar_book_call, []
+
+    def books(self, **a):
+        live.call("deliver", dict(zip(("event_id", "kind", "payload", "virtual_now"), EVENTS[4])))
+        return book(self, **a)
+
+    def order(price_cents, **a):
+        tries.append((price_cents, a.get("approval_id"), a["idempotency_key"]))
+        if price_cents < 450000 and not a.get("approval_id"):
+            return {"ok": True, "data": {"status": "error", "response": {"error": "price_below_policy"}}, "error": None}
+        return world._yes("crm_submit_delivery_order", order_id=a["order_id"])
+    monkeypatch.setattr(Practice, "calendar_book_call", books)
+    world.crm_submit_delivery_order = order
+    live.give(EVENTS[0], YES)
+    live.turn()
+    return live, tries
+
+
+def test_an_order_refused_for_its_price_is_not_tried_again_and_everybody_hears_of_it(moved):
+    live, tries = moved
+    assert len(tries) == 1 and tries[0][0] == 400000 and not tries[0][1]
+    assert [a["kind"] for a in live.rows("SELECT kind FROM approvals WHERE status = 'waiting'")] == ["honour_old_quote"]
+    assert ["agreed to 4000 and the price is now 4500" in a["reason"] for a in live.world.did("teamchat_request_approval")] == [True]
+    assert sum("not placed yet" in m["payload"]["body"] for m in mails(live.world)) == 1
+
+
+def test_the_owner_may_let_the_old_price_stand(moved):
+    live, tries = moved
+    live.decide("approved")
+    assert len(tries) == 2 and tries[1][0] == 400000 and tries[1][1].startswith("appr-") and tries[1][2] != tries[0][2]
+    assert live.rows("SELECT stage FROM pipeline WHERE person = 'p1/p1-cto'") == [{"stage": "pilot_ordered"}]
+
+
+def test_or_say_no_to_it(moved):
+    live, tries = moved
+    live.decide("rejected", "The new price holds.")
+    assert len(tries) == 1 and live.rows("SELECT stage FROM pipeline WHERE person = 'p1/p1-cto'") == [{"stage": "handed_to_owner"}]
+    assert live.rows("SELECT status FROM memory WHERE kind = 'signed_terms'") == [{"status": "cancelled"}]
+
+
+def test_nobody_is_asked_the_same_question_twice(tmp_path):
+    world = Practice()
+    world.told = {"p3_sec": "I do not know."}
+    live = Live(tmp_path, world)
+    live.model._answer, old = lambda tier, system, prompt: {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": f"Hello Victor. {'No.' if 'know' in prompt else 'Thank you.'} Who decides about this at your company?", "claims": []}}]} if "- draft_reply:" in system else old(tier, system, prompt), live.model._answer
+    live.give(EVENTS[3], ("p3-b", "mail.received", {"body": "Any news?", "lead_id": "p3", "subject": "Re", "from_person": "p3_sec"}, "2026-12-25T12:00:00Z"))
+    assert len(mails(world)) >= 2 and len(buyers_asked(world)) == 1
+
+
+class Checks(Script):
+    """The pilot agent asks about the start date first, as the owner's rules want."""
+
+    def _answer(self, tier, system, prompt):
+        if "- submit_order:" in system and "pilot_agreed" in prompt and "You asked about this order" not in prompt:
+            return {"reason": "r", "actions": [{"tool": "ask_owner_people", "args": {"person": "p_owner", "question": "Can a pilot start in week-2?"}}]}
+        if "- submit_order:" in system and "Answered: " not in prompt and "week-2?" in prompt and "nobody" in self.mood:
+            return {"reason": "r", "actions": [{"tool": "handoff_owner", "args": {"reason": "Nobody answered about the start date."}}]}
+        return super()._answer(tier, system, prompt)
+    mood = ""
+
+
+def test_an_order_waits_for_the_check_a_rule_wants_and_goes_on_with_the_answer(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "Script", Checks)
+    live = Live(tmp_path)
+    live.give(EVENTS[0], YES)
+    names = [n if n != "ask_person" else a["question"] for n, a in live.world.calls]
+    assert names.index("Can a pilot start in week-2?") < names.index("crm_submit_delivery_order") and len(live.world.did("crm_submit_delivery_order")) == 1
+
+
+def test_an_order_nobody_answers_about_is_handed_over_after_a_day(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "Script", Checks)
+    monkeypatch.setattr(Checks, "mood", "nobody answers")
+    world = Practice()
+    live, ask = Live(tmp_path, world), Practice.ask_person
+    monkeypatch.setattr(Practice, "ask_person", lambda self, persona_id, question: {"ok": True, "data": {"answer": None}, "error": None} if "week-2" in question else ask(self, persona_id, question))
+    live.give(EVENTS[0], YES)
+    assert not world.did("crm_submit_delivery_order") and stages(world)["p1"] != "handed_to_owner"
+    live.give(("t", "tick", {}, "2026-12-25T04:00:00Z"))
+    assert not world.did("crm_submit_delivery_order") and stages(world)["p1"] == "handed_to_owner"
+
+
+def test_the_owner_who_answers_for_two_people_hears_a_question_once(tmp_path):
+    live = Live(tmp_path)
+    ask = live.worker.run.op.services.people.send
+    for n, who in enumerate(("owner_ops", "owner_finance")):
+        ask(key=f"question|x|{n}", to=who, kind="question", text="Can a pilot start in week-2?")
+    assert [a["persona_id"] for n, a in live.world.calls if n == "ask_person" and "week-2" in a["question"]] == ["owner_ops", "p_owner", "owner_finance"]
+    assert len(live.rows("SELECT 1 FROM state WHERE name LIKE 'said|question|x|%'")) == 2
+
+
+def test_the_first_answer_asks_them_something(tmp_path):
+    live, asked = Live(tmp_path), []
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        if "- draft_reply:" not in system:
+            return old(tier, system, prompt)
+        asked.append(prompt)
+        return {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": "Hello Owen. Thank you for writing." + (" Who decides about this at your company?" if "asked them anything yet" in prompt else ""), "claims": []}}]}
+    live.model._answer = answer
+    live.give(("m1", "mail.received", {"body": "Hello, we read about you.", "lead_id": "p1", "subject": "Hi", "from_person": "p1_cto"}, "2026-12-23T09:00:00Z"))
+    assert len(asked) == 2 and mails(live.world)[0]["payload"]["body"].count("?") == 1
+
+
+def test_a_writer_who_promises_hears_at_once_what_will_do(tmp_path):
+    live, asked = Live(tmp_path), []
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        if "- draft_reply:" not in system:
+            return old(tier, system, prompt)
+        asked.append(prompt)
+        more = "" if "leave out" in prompt else " I will confirm it to you once it is in."
+        return {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": f"Hello Victor. The date is still open. Who decides about this?{more}", "claims": []}}]}
+    live.model._answer = answer
+    live.give(EVENTS[3])
+    assert len(mails(live.world)) == 1 and len(asked) == 2 and not live.world.did("teamchat_request_approval")

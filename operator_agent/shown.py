@@ -40,11 +40,13 @@ def _records(db: sqlite3.Connection) -> list[tuple[str, str, dict[str, Any]]]:
     return out
 
 
-def show(database: Database, clock: VirtualClock, services: Services, guards_off: frozenset[str]) -> int:
+def show(database: Database, clock: VirtualClock, services: Services, guards_off: frozenset[str], failed: set[Any] | None = None) -> int:
     """Show every record that changed since it was last shown. A service that is down gets them next time.
 
     A record they have a problem with waits alone: a stop or a hand-off behind it must still get through.
+    `failed` remembers across calls what they would not take now.
     """
+    failed = set() if failed is None else failed
     with database.read() as db:
         if control.stopped(db, guards_off):
             return 0
@@ -53,13 +55,14 @@ def show(database: Database, clock: VirtualClock, services: Services, guards_off
     done, down, held = [], set(), set()
     for place, id, body in records:
         digest, service = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest(), getattr(services, place)
-        if service is None or place in down or seen.get((place, id)) == digest:
+        if service is None or place in down or place in failed or (place, id, digest) in failed or seen.get((place, id)) == digest:
             continue
         try:
             service.put(id, body)
             done.append((place, id, digest))
         except ServiceError as e:
             (held if e.answered else down).add(place)
+            failed.add((place, id, digest) if e.answered else place)
     if done or down or held:
         with database.write() as db:
             db.executemany("INSERT INTO shown (place, id, digest) VALUES (?,?,?) ON CONFLICT (place, id) DO UPDATE SET digest = excluded.digest", done)

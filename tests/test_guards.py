@@ -376,7 +376,7 @@ def test_a_claim_without_support_goes_back_to_the_agent(tmp_path):
 
 
 def test_a_rule_change_reaches_a_message_that_waits(tmp_path):
-    w = World(tmp_path, [LEAD, LEAD, write("draft_reply", ASK), LEAD])
+    w = World(tmp_path, [LEAD, write("draft_reply", ASK), LEAD, LEAD])
     let_messages_go(w)
     with w.database.write() as db:
         db.execute("INSERT INTO messages VALUES ('m0', ?, 'out', 'x', ?)", (ANN, NOW))

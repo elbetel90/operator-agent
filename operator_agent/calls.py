@@ -171,6 +171,13 @@ def _conditions(db: sqlite3.Connection, person: str, company: str) -> dict[str, 
             "budget": signs.get("budget", False), "decider": told.get("decides", listed), "booked": True}
 
 
+def never_asked(db: sqlite3.Connection, person: str | None, company: str | None) -> bool:
+    """There is something we do not know about them, no message of ours has asked them anything, and a rule of the owner wants us to."""
+    if not person or db.execute("SELECT 1 FROM outbox WHERE person = ? AND status IN ('sent', 'sending', 'approved', 'waiting') AND text LIKE '%?%'", (person,)).fetchone():
+        return False
+    return first_words(db, "ask_in_first_answer") and not all(_conditions(db, person, company or person.split("/")[0]).values())
+
+
 def counted(db: sqlite3.Connection) -> list[dict[str, Any]]:
     """Every booked call, with the owner's conditions that are not shown to hold yet."""
     owners = store.entries(db, "owner")

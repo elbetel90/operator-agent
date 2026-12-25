@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 from typing import Any, Callable
 
-from .. import memory, people, shown, traces
+from .. import control, memory, people, shown, traces
 from ..clock import parse_time
 from ..db import Database
 from ..mcp import McpClient, McpError
@@ -65,6 +65,7 @@ class Door:
     def __init__(self, world: World, database: Database, m: dict[str, Any], begun: datetime | None = None):
         self.world, self.database, self.map, self.begun = world, database, m, begun
         self._found: dict[str, Any] | None = None
+        self.aside: Callable[[Callable[[], Any]], Any] = lambda job: job()  # runs a slow question to a person beside the other work
 
     def call(self, op: dict[str, Any], values: dict[str, Any]) -> Any:
         return self.world.call(op, {**values, "found": self.found()} if "$found." in json.dumps(op.get("args") or {}) else values)
@@ -152,6 +153,8 @@ class Sender:
         values = minor({**fields, **self.door.about(to), "key": key, "to": self.door.address(to), "id": to, "kind": kind, "text": text})
         if fields.get("approval"):
             values["their_approval"] = self.door.ref("approvals", str(fields["approval"]))
+        if fields.get("again"):  # refused before, and the owner said yes since: another call than the first
+            values["key"] = f"{key}|{fields['again']}"
         self.door.before(op, values)
         answered_by = None
         try:
@@ -161,12 +164,19 @@ class Sender:
             if not other or other == to:
                 raise
             answered_by = str(other)  # nobody here has that name, so the owner is asked
+            with self.door.database.read() as db:
+                old = db.execute("SELECT body FROM state WHERE name = ?", (f"told|{answered_by}|{_slug(text)}",)).fetchone()
+            if old:  # and only once, also when they answer for several people
+                return self._done(key, key, json.loads(old["body"]), to, asked=text, by=answered_by)
             body = self.door.call(op, {**values, "id": answered_by})
         if op.get("instead") and answered_by is None and to == self.door.found().get(op["instead"]):
             answered_by = to
         theirs = self._done(key, pick(body, op.get("id")) or key, pick(body, op.get("said")), to, asked=text, by=answered_by)
+        if answered_by and (words := pick(body, op.get("said"))):
+            with self.door.database.write() as db:
+                db.execute("INSERT OR REPLACE INTO state (name, body) VALUES (?,?)", (f"told|{answered_by}|{_slug(text)}", json.dumps(str(words))))
         if op.get("asks"):
-            self._ask(op["asks"], values)
+            self.door.aside(lambda: self._ask(op["asks"], values))
         return theirs
 
     def _ask(self, op: dict[str, Any], values: dict[str, Any]) -> None:
@@ -175,12 +185,15 @@ class Sender:
         found, name = re.findall(r"[^.!?\n]+\?", values["text"]), f"asks|{values['id']}"
         with self.door.database.write() as db:
             row = db.execute("SELECT body FROM state WHERE name = ?", (name,)).fetchone()
-            put = json.loads(row["body"]) if row else []
-            if not found or values["key"] in put or len(put) >= op.get("limit", 1):
+            put = json.loads(row["body"]) if row else []  # which message each question ended, and its words
+            question = next((q.strip() for q in reversed(found) if _slug(q) not in [w for _, w in put]), None)  # nobody is asked the same thing twice
+            if not question or values["key"] in [k for k, _ in put] or len(put) >= op.get("limit", 1):
                 return
-            db.execute("INSERT INTO state (name, body) VALUES (?,?) ON CONFLICT (name) DO UPDATE SET body = excluded.body", (name, json.dumps([*put, values["key"]])))
+            if control.stopped(db) or people.may_not(db, values["id"], "reply", frozenset()):  # it may have waited behind another question
+                return
+            db.execute("INSERT INTO state (name, body) VALUES (?,?) ON CONFLICT (name) DO UPDATE SET body = excluded.body", (name, json.dumps([*put, (values["key"], _slug(question))])))
         try:
-            said = pick(self.door.call(op, {**values, "question": found[-1].strip()}), op.get("said"))
+            said = pick(self.door.call(op, {**values, "question": question}), op.get("said"))
         except (ServiceError, Taken) as e:  # the message itself has gone out; they may still write
             logger.warning("a question was not put: %s", e)
             return
@@ -288,6 +301,7 @@ class Board:
         address = self.door.address(body.get("person"))
         try:
             values = minor({"amount": 0, **body, **about, "id": id, "key": f"{self.place}|{id}|{n}", "address": address})
+            values["text"] = body.get("text") or body.get("why") or f"{str(body.get('kind') or '').replace('_', ' ').capitalize()} for {body.get('person') or body.get('company')}."  # an order has no text of its own
             if values.get("reason") is None and (said := op.get("reasons", {}).get(translate(op, body).get("stage"))):
                 values["reason"] = said
             answer = self.door.call(op, values)

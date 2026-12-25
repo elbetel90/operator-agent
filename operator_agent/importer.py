@@ -32,6 +32,7 @@ UNITS = {"day": (1, 24), "week": (7, 168), "month": (30,), "hour": (1,), "minute
 WORDS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())} | {"a": 1, "an": 1, "twenty": 20, "thirty": 30, "daily": 1, "weekly": 7, "noon": 12, "midnight": 0, "once": 1, "twice": 2}
 DAYS = {d: n for n, d in enumerate(("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"))}
 
+_FIELDS = {k: json.loads((store.SCHEMAS / f"{k}.schema.json").read_text())["properties"] for k in ORDER}
 _TEXT = {"type": "string", "minLength": 1}
 _ANSWER = Draft202012Validator({"type": "object", "additionalProperties": False, "required": ["changes"], "properties": {
     "offered": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["product", "quote"], "properties": {"product": _TEXT, "quote": _TEXT}}},
@@ -52,7 +53,7 @@ Answer with one JSON object and nothing else:
 - Never guess, never round, and never fill in what the text leaves out. Never add evidence, a customer or a result that the text does not state.
 - offered lists every product the text wants sold. Leave it out when the text is not about what is sold.
 - A business rule is a rule entry, one for each rule. Use a check that code can enforce when the schema has one that fits, and advice otherwise: code holds a check, and advice is only read. Hours are written as 18:00. A frequency check needs only max and per, such as 7d; leave out what the text does not say about the rest. Do not repeat a rule that is there.
-- A new product needs its price with purpose, amount, currency, unit and the words that name it, its fit signs, for whom it is and what it does not do, as far as the text says so.
+- A new product needs its price with purpose, amount, currency, unit and the words that name it, its fit signs, for whom it is and what it does not do. Leave out what the text does not say: code marks it as not stated.
 - id, number, owner, source, lineage, trust_rule, agents and approved discounts are set by code."""
 
 
@@ -131,6 +132,15 @@ def _set(entry: dict[str, Any], path: str, value: Any) -> str | None:
         else:
             return f"{path}: there is nothing to go into"
     return None
+
+
+def _listed(kind: str, path: str, value: Any) -> Any:
+    """A list whose items carry a name is often given as {name: item}. Both say the same."""
+    field = _FIELDS[kind].get(path, {})
+    if field.get("type") != "array" or not isinstance(value, dict) or not value or not all(isinstance(v, dict) for v in value.values()):
+        return value
+    name = next((n for n in NAMED_BY if n in field.get("items", {}).get("properties", {}) or any(n in v for v in value.values())), "id")
+    return [{name: k, **v} for k, v in value.items()]
 
 
 def _looser(old: dict[str, Any], new: dict[str, Any]) -> str | None:
@@ -327,7 +337,7 @@ class Importer:
             paths = [p for p in c["set"] if stated.get((*key, p), "") <= at]  # what the owner said later stands
             if not paths:
                 continue
-            if wrong := next((w for p in paths if (w := _set(entry, p, c["set"][p]))), None):
+            if wrong := next((w for p in paths if (w := _set(entry, p, _listed(c["kind"], p, c["set"][p])))), None):
                 refused.append(f"{c['kind']} {c['id']}: {wrong}")
                 continue
             check = entry.get("check") or {}
@@ -341,6 +351,10 @@ class Importer:
             if c["kind"] == "owner":
                 self._path(entry["goal"], now[key]["goal"])
             if new and c["kind"] == "product":
+                for k, words in self.defaults["product_when_not_said"].items():  # the text need not say it, and without it nothing could be sold
+                    if not entry.get(k):
+                        entry[k] = deepcopy(words)
+                        assumed.append(f"{c['id']}: {k.replace('_', ' ')} not stated")
                 left = sorted(k for k in self.defaults["product"] if k not in {p.split(".")[0] for p in c["set"]} and k in ("terms", "does_not", "capacity", "lead_time", "channel"))
                 assumed += [f"{c['id']}: {k.replace('_', ' ')} not stated" for k in left]
             seen = touched.setdefault(key, {"quotes": [], "paths": []})

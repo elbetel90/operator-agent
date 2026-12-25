@@ -35,7 +35,7 @@ answers:            # how the market says that something went wrong
   state: data.status
   fine: [ok]
   code: data.response.error   # which problem it was
-  refused: [invalid_stage_transition, persona_unknown, invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation]
+  refused: [invalid_stage_transition, persona_unknown, invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation, price_below_policy]
 
 clock: local        # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
 
@@ -63,6 +63,9 @@ rules:              # how an owner we do not know works with us in this market; 
     text: When a person asks for something the product does not do, say no plainly and hand them to the owner in the same answer, with what they asked for as the reason.
     check: {kind: tiers, tiers: {hand_over_refused_request: act_and_tell}}
 
+  - id: ask-in-the-first-answer
+    text: The first answer to a person ends with one short question about what we do not know yet, so that we learn what they need before the work starts.
+    check: {kind: tiers, tiers: {ask_in_first_answer: act}}
   - id: public-posts
     text: At most one public post a week. It says only what the evidence shows, and names no price, prospect or customer.
     check: {kind: post, every: 7d, most: 4}

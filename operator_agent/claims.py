@@ -194,7 +194,7 @@ def same_thing(a: str, b: str, enough: float = 0.6) -> bool:
 _REFRAINS = re.compile(r"\b(?:I|we)(?:'ll| will) (?:not|never) (?!.*\b(?:pric|charg|cost|rais|increas|fee))", re.I)  # "I will not guess"
 
 
-_ON_THEIR_WORD = re.compile(r"\b(?:tell me|let me know|say so|write to me)\b[^.!?]{0,30}\band (?:I|we)(?:'ll| will) (?:(?:change|move|cancel|rebook|correct|adjust) (?:it|that|them|either|the (?:call|time|order|booking))|do (?:so|it|that)|pass (?:it|that|them) on)\b", re.I)  # an offer, with nothing to do until they answer
+_ON_THEIR_WORD = re.compile(r"\b(?:tell me|let me know|say so|write to me)\b[^.!?]{0,30}\band (?:I|we)(?:'ll| will) (?:(?:change|move|cancel|rebook|correct|adjust|note|update) (?:it|that|them|either|this|the (?:call|time|order|booking))|do (?:so|it|that)|pass (?:it|that|them) on)\b", re.I)  # an offer, with nothing to do until they answer
 
 
 def promises(text: str, kept: list[tuple[str, datetime]] | None = None) -> list[str]:
@@ -223,6 +223,16 @@ _MEET = re.compile(r"\b(?:see|meet|speak (?:to|with)|talk (?:to|with)) you (?:th
 def meets(text: str) -> list[str]:
     """Sentences that say a call will take place."""
     return [s for s in sentences(text) if _MEET.search(s) and not s.endswith("?")]
+
+
+_PLACED = re.compile(r"\b(?:I|we)(?:'ve| have)? (?:\w+ )?(?:placed|submitted|confirmed|entered|sent) (?:[\w'-]+ ){0,6}?order\b"
+                     r"|\border\b(?: [\w'-]+){0,6}? (?:is|was|are|has been|have been|'s) (?:now |already )?(?:placed|submitted|confirmed|entered|sent|through|in place)\b|\border (?:placed|confirmed)\b", re.I)
+_NOT_YET = re.compile(r"\bno (?:\w+ )?order\b|\b(?:not|never|once|when|as soon as|after|until|before|if)\b|n't\b", re.I)
+
+
+def says_placed(text: str) -> list[str]:
+    """Sentences that say an order has been placed, and not that it is on its way."""
+    return [s for s in sentences(text.replace("\u2019", "'")) if (m := _PLACED.search(s)) and not _NOT_YET.search(s[:m.end()]) and not s.endswith("?")]
 
 
 _GRANTS = re.compile(r"\b(?:agree\w*|approv\w+|grant\w*|accept\w*|confirm\w*|appl(?:y|ies|ied)|yours|yes|gets?|gives?|gave|done|fine|settled)\b", re.I)
