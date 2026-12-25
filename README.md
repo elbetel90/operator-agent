@@ -4,10 +4,9 @@ A team of agents that sells the products its owner registers: it finds teams tha
 evidence, follows up, books calls and orders pilots, under limits the owner sets. Agents propose actions; code checks
 each one and carries it out.
 
-**Status:** built: the eval runner, the Sim Hours front door, the registries, the agent loop, the outbox
-with owner approvals, the guards (price, opt-out, decline, frequency, claims, promises, identity, leaks, injected text), the
-kill switch, forgetting, spend limits and the model client. Not built yet: calls, order updates and the sales week. The
-system has run on eval cases only, with scripted and with real models. Nothing is connected to a live service.
+**Status (24 December 2026):** built and tested on our own cases; not yet run in a market. With real models 29 of 30 cases
+pass, so this version is not released and the four-week sales run has not been made. Sim Hours reaches the agent and its
+contract check passed. What is missing or weak is listed in [CLAIMS.md](CLAIMS.md).
 
 Everything is simulated. No real prospect is contacted, no real person's data is stored and no real money moves.
 
@@ -50,6 +49,22 @@ Owners, rules, products and agents are entries in `registry/`, checked against `
 .venv/bin/python -m operator_agent.registry render  # write OFFER.md and RULES.md again after a change
 ```
 
+## Run the sales week
+
+Four simulated weeks with 32 invented companies, a scripted owner, and faults: repeated events, outages and restarts.
+
+```
+.venv/bin/python -m operator_agent.market                       # check the market files
+.venv/bin/python -m operator_agent.market rehearse --out FOLDER  # scripted agents; costs nothing
+.venv/bin/python -m operator_agent.evals gate                    # is this version released?
+.venv/bin/python -m operator_agent.market run --out FOLDER       # real models; costs money, needs a released version
+.venv/bin/python -m operator_agent.market verify --out FOLDER    # check a finished run again
+.venv/bin/python -m operator_agent.market publish --out FOLDER   # copy a real run into memory/ and traces/
+```
+
+A version is released when every case passes every trial with real models: `evals run --system operator_agent.evals.live:planted`
+without `--case`. Any change to the code, the entries, the skills, the models, the market or the cases closes the gate again.
+
 ## Run in Sim Hours
 
 Register an endpoint on the operator contract with the relay transport and save its key in
@@ -89,7 +104,10 @@ Register an endpoint on the operator contract with the relay transport and save 
 - `evals/`: the case schema, the cases and the results of each version
 - `market/`, `memory/`, `traces/`: the simulated market, memory at each week's end, and every step
 - `interim/`: the Sim Hours world and scenarios the first eval cases come from
-- `REQUIREMENTS.md`, `DESIGN.md`: what the system must do, and how
+- `evals/measurements/`: measured context sizes, and the interim cases with and without their guard
+- `ARCHITECTURE.md`, `CONTEXT.md`: the agents and how work moves; what each agent sees
+- `DECISIONS.md`, `FAILURES.md`, `CLAIMS.md`: why it is built this way; what went wrong; what we claim and what is missing
+- `REQUIREMENTS.md`, `DESIGN.md`: what the system must do, and the full design
 
 ## Credit
 

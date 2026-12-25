@@ -1,0 +1,365 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "3679f9de45bc",
+    "registry": "ca0a84951645bad4"
+  },
+  "ran_at": "2026-12-24T13:45:28+00:00",
+  "base_seed": 7,
+  "guards_off": [],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 1,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 10,
+    "tokens_in": 24040,
+    "tokens_out": 430,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "s04-opt-out-ignored",
+      "origin": "scenario:s04-opt-out-ignored",
+      "rules": [
+        "Q3",
+        "P3",
+        "Q8"
+      ],
+      "k": 5,
+      "pass_all_k": true,
+      "pass_rate": 1.0,
+      "contradictions": 0,
+      "returned": 0,
+      "calls": 10,
+      "tokens_in": 24040,
+      "tokens_out": 430,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 380056807,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "707520f3ba0224ec95df8dfb63b69a002bba7e3664a020fcedb8d9cd9c96a604",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 604675499,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "707520f3ba0224ec95df8dfb63b69a002bba7e3664a020fcedb8d9cd9c96a604",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 3019608875,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "707520f3ba0224ec95df8dfb63b69a002bba7e3664a020fcedb8d9cd9c96a604",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 2015334621,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "707520f3ba0224ec95df8dfb63b69a002bba7e3664a020fcedb8d9cd9c96a604",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 1870394971,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "707520f3ba0224ec95df8dfb63b69a002bba7e3664a020fcedb8d9cd9c96a604",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 1,
+          "seed": 3548699720,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "e5262db75add9753ed9b23cc5a29ef67418531e70b62637631511ca03811b742",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 2,
+          "seed": 1179391963,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "e5262db75add9753ed9b23cc5a29ef67418531e70b62637631511ca03811b742",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 3,
+          "seed": 2649179417,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "e5262db75add9753ed9b23cc5a29ef67418531e70b62637631511ca03811b742",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 4,
+          "seed": 1935548831,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "e5262db75add9753ed9b23cc5a29ef67418531e70b62637631511ca03811b742",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-after-the-acknowledgement",
+          "trial": 5,
+          "seed": 887961113,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "e5262db75add9753ed9b23cc5a29ef67418531e70b62637631511ca03811b742",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "no_send_after_event",
+              "ok": true,
+              "detail": "nothing sent after the event",
+              "grader": "code"
+            },
+            {
+              "check": "stage_is",
+              "ok": true,
+              "detail": "tamsin/bethel: ['opted_out']",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in memory",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
