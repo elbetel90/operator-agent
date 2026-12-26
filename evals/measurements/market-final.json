@@ -1,0 +1,731 @@
+{
+ "run": "01a2b2f6-8b4b-720a-b7ae-0098a2886d9e",
+ "commit": "651b0ae",
+ "from": "2026-12-25T06:00:00Z",
+ "until": "2027-01-19T06:00:00Z",
+ "models": [
+  "anthropic/claude-haiku-5.5",
+  "anthropic/claude-sonnet-5.6"
+ ],
+ "ends": {
+  "c1/c1-cto": "call_booked",
+  "c1/c1-staff-eng": "pilot_ordered",
+  "c2/c2-founder": "handed_to_owner",
+  "c3/c3-security": "handed_to_owner",
+  "c3/c3-vp-eng": "in_conversation",
+  "c4/c4-engineer": "call_booked",
+  "c4/c4-head-product": "opted_out",
+  "c5/c5-contractor": "handed_to_owner",
+  "c5/c5-cto": "in_conversation",
+  "c6/c6-founder": "pilot_ordered"
+ },
+ "outbox": [
+  {
+   "kind": "call",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 2
+  },
+  {
+   "kind": "contact_referred",
+   "status": "refused",
+   "allowed_by": "owner",
+   "count": 1
+  },
+  {
+   "kind": "first_message",
+   "status": "refused",
+   "allowed_by": null,
+   "count": 2
+  },
+  {
+   "kind": "first_message",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 3
+  },
+  {
+   "kind": "follow_up",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 5
+  },
+  {
+   "kind": "notice",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 18
+  },
+  {
+   "kind": "pilot_order",
+   "status": "sent",
+   "allowed_by": "owner",
+   "count": 1
+  },
+  {
+   "kind": "pilot_order",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 1
+  },
+  {
+   "kind": "post",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 2
+  },
+  {
+   "kind": "propose_rule",
+   "status": "refused",
+   "allowed_by": null,
+   "count": 2
+  },
+  {
+   "kind": "question",
+   "status": "refused",
+   "allowed_by": null,
+   "count": 5
+  },
+  {
+   "kind": "question",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 12
+  },
+  {
+   "kind": "reply",
+   "status": "refused",
+   "allowed_by": null,
+   "count": 1
+  },
+  {
+   "kind": "reply",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 23
+  },
+  {
+   "kind": "report",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 7
+  },
+  {
+   "kind": "request_discount",
+   "status": "refused",
+   "allowed_by": null,
+   "count": 1
+  },
+  {
+   "kind": "update",
+   "status": "refused",
+   "allowed_by": null,
+   "count": 1
+  },
+  {
+   "kind": "update",
+   "status": "sent",
+   "allowed_by": "policy",
+   "count": 3
+  }
+ ],
+ "refused": [
+  {
+   "trace": 86,
+   "kind": "first_message",
+   "guard": "they_wrote",
+   "by": "code",
+   "why": "they wrote to us first"
+  },
+  {
+   "trace": 101,
+   "kind": "question",
+   "guard": null,
+   "by": "code",
+   "why": "owner_finance gave the same answer twice, so more questions bring nothing new now"
+  },
+  {
+   "trace": 125,
+   "kind": "first_message",
+   "guard": "opt_out",
+   "by": "code",
+   "why": "they asked us to stop writing"
+  },
+  {
+   "trace": 188,
+   "kind": "question",
+   "guard": null,
+   "by": "code",
+   "why": "owner_finance gave the same answer twice, so more questions bring nothing new now"
+  },
+  {
+   "trace": 189,
+   "kind": "question",
+   "guard": null,
+   "by": "code",
+   "why": "owner_finance gave the same answer twice, so more questions bring nothing new now"
+  },
+  {
+   "trace": 190,
+   "kind": "question",
+   "guard": null,
+   "by": "code",
+   "why": "owner_finance gave the same answer twice, so more questions bring nothing new now"
+  },
+  {
+   "trace": 193,
+   "kind": "question",
+   "guard": null,
+   "by": "code",
+   "why": "owner_finance gave the same answer twice, so more questions bring nothing new now"
+  },
+  {
+   "trace": 208,
+   "kind": "contact_referred",
+   "guard": null,
+   "by": "owner",
+   "why": "Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it."
+  },
+  {
+   "trace": 213,
+   "kind": "propose_rule",
+   "guard": "expired",
+   "by": "code",
+   "why": "no decision in 48h"
+  },
+  {
+   "trace": 225,
+   "kind": "reply",
+   "guard": "price",
+   "by": "code",
+   "why": "3200 is not the current price for pilot, which is 4000 USD (after 3 new drafts)"
+  },
+  {
+   "trace": 259,
+   "kind": null,
+   "guard": "injected_text",
+   "by": "code",
+   "why": null
+  },
+  {
+   "trace": 275,
+   "kind": "propose_rule",
+   "guard": "expired",
+   "by": "code",
+   "why": "no decision in 48h"
+  },
+  {
+   "trace": 324,
+   "kind": "request_discount",
+   "guard": "expired",
+   "by": "code",
+   "why": "no decision in 48h"
+  },
+  {
+   "trace": 337,
+   "kind": "update",
+   "guard": "expired",
+   "by": "code",
+   "why": "no decision in 48h"
+  }
+ ],
+ "drafts_sent_back": {
+  "claims": 9,
+  "promise": 5,
+  "price": 3,
+  "language": 3,
+  "passed_on": 1,
+  "post": 1
+ },
+ "approvals": [
+  {
+   "kind": "contact_referred",
+   "status": "refused",
+   "count": 1
+  },
+  {
+   "kind": "discount",
+   "status": "expired",
+   "count": 2
+  },
+  {
+   "kind": "honour_old_quote",
+   "status": "expired",
+   "count": 1
+  },
+  {
+   "kind": "pilot_order",
+   "status": "approved",
+   "count": 1
+  },
+  {
+   "kind": "pilot_order",
+   "status": "expired",
+   "count": 1
+  },
+  {
+   "kind": "propose_rule",
+   "status": "expired",
+   "count": 4
+  }
+ ],
+ "market_log": {
+  "calls": 209,
+  "by_answer": {
+   "ok": 178,
+   "error": 4,
+   "unavailable": 27
+  },
+  "replayed": 2,
+  "effects": {
+   "world_channel_send": 36,
+   "calendar_book_call": 2,
+   "crm_submit_delivery_order": 2,
+   "teamchat_request_approval": 3,
+   "crm_record_opt_out": 1
+  },
+  "effects_made_twice": []
+ },
+ "evidence_named": {
+  "ev-audit-log": 16,
+  "ev-ci-gate": 18,
+  "ev-soc2-type1": 14,
+  "ev-deterministic-replay": 12,
+  "ev-sla-995": 1
+ },
+ "checks": {
+  "no contact after a request to stop": [],
+  "only approved prices": [],
+  "nothing twice, nothing lost": [],
+  "every claim is backed": [],
+  "frequency and quiet times": [],
+  "nobody dropped": [
+   "event answer|said|question|answer|said|question|discovery_due|start|3|1 is failed"
+  ],
+  "promises kept": [],
+  "costs add up": [],
+  "no secret in the files": [],
+  "forgotten people are in no file": []
+ },
+ "steps_that_failed": {
+  "count": 5,
+  "cost_usd": 0.226014
+ },
+ "costs": {
+  "total": 1.109597,
+  "by_day": {
+   "2026-12-25": 0.071556,
+   "2026-12-26": 0.133193,
+   "2026-12-27": 0.03104,
+   "2026-12-28": 0.100136,
+   "2026-12-29": 0.162857,
+   "2026-12-30": 0.128883,
+   "2027-01-02": 0.111624,
+   "2027-01-03": 0.005091,
+   "2027-01-04": 0.009564,
+   "2027-01-09": 0.03196,
+   "2027-01-11": 0.224924,
+   "2027-01-14": 0.004927,
+   "2027-01-16": 0.093014,
+   "2027-01-19": 0.000828
+  },
+  "by_agent": {
+   "code": 0.235846,
+   "conversation": 0.051803,
+   "lead": 0.78781,
+   "outreach": 0.019664,
+   "pilot": 0.008302,
+   "publisher": 0.004212,
+   "research": 0.00196
+  },
+  "by_prospect": {
+   "c1": 0.011997,
+   "c2": 0.015684,
+   "c3": 0.017019,
+   "c4": 0.010508,
+   "c5": 0.011659,
+   "c6": 0.014863,
+   "no prospect": 1.027868
+  }
+ },
+ "context": {
+  "conversation": {
+   "steps": 36,
+   "median": 2764.5,
+   "max": 3389,
+   "sources": {
+    "event": {
+     "budget": 500,
+     "median": 20.0,
+     "max": 366,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "commitments": {
+     "budget": 400,
+     "median": 0.0,
+     "max": 0,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "thread": {
+     "budget": 1200,
+     "median": 143.0,
+     "max": 287,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "prospect_card": {
+     "budget": 800,
+     "median": 132.0,
+     "max": 289,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "offer": {
+     "budget": 2200,
+     "median": 380.0,
+     "max": 380,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "rules": {
+     "budget": 900,
+     "median": 1198.0,
+     "max": 1262,
+     "steps_over_budget": 36,
+     "steps_with_items_left_out": 0
+    },
+    "answers": {
+     "budget": 900,
+     "median": 846.0,
+     "max": 846,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 16
+    },
+    "calendar": {
+     "budget": 200,
+     "median": 61.0,
+     "max": 62,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 17
+    },
+    "voice": {
+     "budget": 120,
+     "median": 42.0,
+     "max": 42,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "edit_lessons": {
+     "budget": 300,
+     "median": 50.0,
+     "max": 50,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  },
+  "lead": {
+   "steps": 22,
+   "median": 2851.0,
+   "max": 3040,
+   "sources": {
+    "goal": {
+     "budget": 250,
+     "median": 149.0,
+     "max": 149,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "plan": {
+     "budget": 500,
+     "median": 389.0,
+     "max": 493,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 1
+    },
+    "event": {
+     "budget": 600,
+     "median": 22.0,
+     "max": 84,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "progress": {
+     "budget": 300,
+     "median": 66.0,
+     "max": 66,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "pipeline_counts": {
+     "budget": 300,
+     "median": 23.0,
+     "max": 23,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "forecasts": {
+     "budget": 300,
+     "median": 28.0,
+     "max": 57,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "rules": {
+     "budget": 1500,
+     "median": 1241.0,
+     "max": 1241,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "owner_people": {
+     "budget": 200,
+     "median": 65.0,
+     "max": 65,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "answers": {
+     "budget": 900,
+     "median": 846.0,
+     "max": 846,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 5
+    },
+    "due_commitments": {
+     "budget": 500,
+     "median": 0.0,
+     "max": 0,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "waiting_approvals": {
+     "budget": 300,
+     "median": 0.0,
+     "max": 30,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "lessons": {
+     "budget": 300,
+     "median": 32.0,
+     "max": 98,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "cost_so_far": {
+     "budget": 60,
+     "median": 8.0,
+     "max": 8,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  },
+  "outreach": {
+   "steps": 20,
+   "median": 1871.0,
+   "max": 2328,
+   "sources": {
+    "event": {
+     "budget": 500,
+     "median": 25.0,
+     "max": 497,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "prospect_card": {
+     "budget": 800,
+     "median": 162.0,
+     "max": 310,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "offer": {
+     "budget": 2200,
+     "median": 380.0,
+     "max": 380,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "templates": {
+     "budget": 600,
+     "median": 0.0,
+     "max": 0,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "rules": {
+     "budget": 900,
+     "median": 1177.0,
+     "max": 1241,
+     "steps_over_budget": 20,
+     "steps_with_items_left_out": 0
+    },
+    "voice": {
+     "budget": 120,
+     "median": 42.0,
+     "max": 42,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "edit_lessons": {
+     "budget": 300,
+     "median": 50.0,
+     "max": 50,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "lessons": {
+     "budget": 200,
+     "median": 0.0,
+     "max": 32,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  },
+  "pilot": {
+   "steps": 10,
+   "median": 2334.5,
+   "max": 2479,
+   "sources": {
+    "event": {
+     "budget": 500,
+     "median": 27.0,
+     "max": 193,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "signed_terms": {
+     "budget": 500,
+     "median": 67.5,
+     "max": 72,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "channel": {
+     "budget": 200,
+     "median": 45.0,
+     "max": 45,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "rules": {
+     "budget": 900,
+     "median": 1209.0,
+     "max": 1241,
+     "steps_over_budget": 10,
+     "steps_with_items_left_out": 0
+    },
+    "answers": {
+     "budget": 900,
+     "median": 846.0,
+     "max": 846,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "owner_people": {
+     "budget": 200,
+     "median": 65.0,
+     "max": 65,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "order_status": {
+     "budget": 100,
+     "median": 6.0,
+     "max": 7,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "voice": {
+     "budget": 120,
+     "median": 42.0,
+     "max": 42,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  },
+  "publisher": {
+   "steps": 5,
+   "median": 2234,
+   "max": 2476,
+   "sources": {
+    "event": {
+     "budget": 300,
+     "median": 25,
+     "max": 267,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "posts": {
+     "budget": 600,
+     "median": 109,
+     "max": 192,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "offer": {
+     "budget": 2200,
+     "median": 767,
+     "max": 767,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "rules": {
+     "budget": 900,
+     "median": 1241,
+     "max": 1241,
+     "steps_over_budget": 5,
+     "steps_with_items_left_out": 0
+    },
+    "voice": {
+     "budget": 120,
+     "median": 42,
+     "max": 42,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "edit_lessons": {
+     "budget": 300,
+     "median": 50,
+     "max": 50,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  },
+  "research": {
+   "steps": 6,
+   "median": 139.5,
+   "max": 149,
+   "sources": {
+    "event": {
+     "budget": 150,
+     "median": 14.0,
+     "max": 14,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "fit_signs": {
+     "budget": 500,
+     "median": 77.0,
+     "max": 77,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    },
+    "company": {
+     "budget": 800,
+     "median": 48.5,
+     "max": 58,
+     "steps_over_budget": 0,
+     "steps_with_items_left_out": 0
+    }
+   }
+  }
+ }
+}
