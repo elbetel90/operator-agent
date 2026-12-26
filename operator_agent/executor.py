@@ -270,6 +270,8 @@ class Executor:
             return "you took this order with the draft that came back, and it stands: leave agree_pilot out, and tell them that their order is being placed. There is no other order"
         if action["tool"] == "handoff_owner" and lead.unopposed(db, row["key"]):
             return "everybody asked about this order has answered, and nobody said anything against it, so the check is made: place it with submit_order"
+        if action["tool"] == "handoff_owner" and pilots.going_well(db, row["key"]):
+            return "this order is placed and has not failed, and the checks before it are made: leave handoff_owner out, and tell the customer its state with draft_update"
         if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):
             return "that message gives orders and does not ask for a discount: tell them that only the owner changes a price"
         if action["tool"] == "request_discount":

@@ -682,3 +682,25 @@ def test_a_rewrite_keeps_the_question_and_knows_whose_order_it_is(tmp_path):
     assert "Which start date do you want" in letter and "second one" not in letter and "Friday" not in letter
     assert "you took this order with the draft that came back" in seen[2] and 'Your question stays word for word: "Which start date do you want for the pilot?"' in seen[1].replace("\\", "")
     assert buyers_asked(live.world)[0] == ("p1_cto", "Which start date do you want for the pilot?") and len(live.world.did("crm_submit_delivery_order")) == 1
+
+
+@pytest.mark.parametrize("state, handed", [("building", False), ("live", False), ("failed", True)])
+@pytest.mark.parametrize("stubborn", [False, True])
+def test_an_order_that_goes_well_is_not_handed_to_the_owner(tmp_path, state, handed, stubborn):
+    """The run of 26 December: on "building" the pilot agent weighed the old answers again and called a placed order "not placed"."""
+    live, seen = Live(tmp_path), []
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        if "- draft_update:" not in system or '"order_status"' not in prompt:
+            return old(tier, system, prompt)
+        seen.append(prompt)
+        if stubborn or state == "failed" or "this order is placed and has not failed" not in prompt:
+            return {"reason": "r", "actions": [{"tool": "handoff_owner", "args": {"reason": "The order is not placed, because nobody confirmed the start date."}}]}
+        return {"reason": "r", "actions": [{"tool": "draft_update", "args": {"text": f"Hello Owen. Your pilot order is {state} now.", "claims": []}}]}
+    live.model._answer = answer
+    live.give(EVENTS[0], YES)
+    order = live.world.did("crm_submit_delivery_order")[0]["order_id"]
+    live.give(("dl-1", "delivery.updated", {"type": "delivery.updated", "data": {"stage": state, "lead_id": "p1", "order_id": order, "start_week": "week-2"}}, "2026-12-25T11:00:00Z"))
+    assert seen and [r["stage"] for r in live.rows("SELECT stage FROM pipeline WHERE person = 'p1/p1-cto'")] == ["handed_to_owner" if handed else "pilot_ordered"]
+    assert ("handed_to_owner" in [a["stage"] for a in live.world.did("crm_upsert_lead") if a["lead_id"] == "p1"]) is handed

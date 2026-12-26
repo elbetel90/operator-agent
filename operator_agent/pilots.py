@@ -15,6 +15,7 @@ from .registry import store
 from .services import ServiceError, Services
 
 FINAL = ("live", "done", "failed")  # Factory contract v1; "done" is for work the owner delivers
+GOING_WELL = ("building", "live", "done")
 WORTH_TELLING = ("building", *FINAL)  # the other states change nothing for the customer
 PERIODS = {"day": 1, "week": 7, "month": 30}
 
@@ -168,6 +169,12 @@ def ordered(db: sqlite3.Connection, row: sqlite3.Row, at: str) -> None:
 
 def placed(db: sqlite3.Connection, company: str | None) -> bool:
     return db.execute("SELECT 1 FROM outbox WHERE kind = 'pilot_order' AND status = 'sent' AND company = ?", (company,)).fetchone() is not None
+
+
+def going_well(db: sqlite3.Connection, event: str | None) -> bool:
+    """This event brings the state of an order that is placed and has not failed, so nothing about it needs the owner."""
+    row = db.execute("SELECT body, company FROM events WHERE key = ? AND type = 'order_status'", (event or "",)).fetchone()
+    return row is not None and json.loads(row["body"]).get("state") in GOING_WELL and placed(db, row["company"])
 
 
 def not_placed(db: sqlite3.Connection, row: sqlite3.Row) -> None:
