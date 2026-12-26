@@ -31,11 +31,12 @@ HEARD = "heard|"  # the key of an answer to a question we put to them
 JOINED = object()  # the event was folded into the person's next message
 WRITABLE = {"prospect": ("fact", "preference", "summary"), "work": ("lesson",)}  # the rest has its own tool
 
+MOST_ACTIONS = 20  # a first round of questions to the owner's people is the longest answer there is
 _OUTPUT = Draft202012Validator({
     "type": "object", "additionalProperties": False, "required": ["actions", "reason"],
     "properties": {
         "reason": {"type": "string", "minLength": 1},
-        "actions": {"type": "array", "maxItems": 10, "items": {
+        "actions": {"type": "array", "maxItems": MOST_ACTIONS, "items": {
             "type": "object", "additionalProperties": False, "required": ["tool", "args"],
             "properties": {"tool": {"type": "string"}, "args": {"type": "object"}}}},
         "memory_writes": {"type": "array", "maxItems": 20, "items": {
@@ -77,7 +78,11 @@ def _parse(text: str) -> tuple[dict[str, Any] | None, str | None]:
     except ValueError:
         return None, "not JSON"
     error = next(_OUTPUT.iter_errors(output), None)
-    return (None, error.message[:200]) if error else (output, None)
+    if error is None:
+        return output, None
+    said = error.message if len(error.message) <= 200 else f"... {error.message[-160:]}"  # the message begins with the value itself, and says what is wrong with it at the end
+    limit = f" (at most {error.validator_value})" if error.validator in ("maxItems", "maxLength") else ""
+    return None, f"{'/'.join(map(str, error.path)) or 'the answer'}: {said}{limit}"
 
 
 def _bad_args(output: dict[str, Any]) -> str | None:
@@ -270,6 +275,8 @@ class Executor:
             return "you took this order with the draft that came back, and it stands: leave agree_pilot out, and tell them that their order is being placed. There is no other order"
         if action["tool"] == "handoff_owner" and lead.unopposed(db, row["key"]):
             return "everybody asked about this order has answered, and nobody said anything against it, so the check is made: place it with submit_order"
+        if action["tool"] == "handoff_owner" and (known := pilots.ready_to_go_on(db, row)):
+            return f"the order lacks nothing: {known}. When a rule wants somebody asked first, ask them now with ask_owner_people, and otherwise place it with submit_order"
         if action["tool"] == "handoff_owner" and pilots.going_well(db, row["key"]):
             return "this order is placed and has not failed, and the checks before it are made: leave handoff_owner out, and tell the customer its state with draft_update"
         if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):
@@ -341,9 +348,11 @@ class Executor:
                 problem, id = self._apply(db, row, agent, allowed, trace, order, at, output)
                 settled = not problem
                 (dropped if problem else kept).append({"tool": "submit_order", "tier": order.get("tier"), "by": "code", **({"why": problem} if problem else {})})
-            if row["type"] == "pilot_agreed" and row["key"].endswith(lead.CHECKED) and not settled:
+            waits = any(a["tool"] == "ask_owner_people" for a in kept) and not row["key"].endswith(lead.CHECKED)
+            if row["type"] == "pilot_agreed" and not settled and not waits:
+                why = next((str(a["args"].get("reason") or "") for a in output["actions"] if a["tool"] == "handoff_owner"), "") if not row["key"].endswith(lead.CHECKED) else ""
                 people.record_handoff(db, row["person"], at)  # an order never just disappears
-                traces.write(db, now, outcome="handoff_owner", agent=agent["id"], person=row["person"], company=row["company"], reason="Their order is agreed and was not placed. Please look at it.", tell=True)
+                traces.write(db, now, outcome="handoff_owner", agent=agent["id"], person=row["person"], company=row["company"], reason=f"Their order is agreed and was not placed. Please look at it. {why}".strip(), tell=True)
             body = json.loads(db.execute("SELECT body FROM traces WHERE id = ?", (trace,)).fetchone()["body"])
             db.execute("UPDATE traces SET body = ? WHERE id = ?",
                        (json.dumps(redact({**body, "actions": kept, "dropped": dropped, "memory_writes": written})), trace))

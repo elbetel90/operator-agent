@@ -49,10 +49,24 @@ def fields(db: sqlite3.Connection, person: str | None, company: str | None) -> d
         if like := _LIKE.search(says):
             parts = re.findall(r"[a-zA-Z]+|\d+|[^a-zA-Z\d]+", like[1])
             shape = re.compile(r"\b" + "".join(r"(\d+)" if p.isdigit() else re.escape(p) if p.isalpha() else r"[\s-]?" for p in parts) + r"\b", re.I)
-            if found := next((m for t in texts for m in [shape.search(t)] if m), None):
+            def written(found: re.Match[str], parts: list[str] = parts) -> str:
                 numbers = iter(found.groups())
-                out[name] = "".join(next(numbers) if p.isdigit() else p for p in parts)
+                return "".join(next(numbers) if p.isdigit() else p for p in parts)
+            scope, theirs = ({written(m) for t in part for m in shape.finditer(t)} for part in (texts[:1], texts[1:]))
+            if len(scope or theirs) == 1:  # with two different ones somebody has to say which
+                out[name] = next(iter(scope or theirs))
     return out
+
+
+def ready_to_go_on(db: sqlite3.Connection, row: sqlite3.Row) -> str | None:
+    """An agreed order nobody was asked about yet, for which we know every field that has an example. Returns what we know."""
+    if row["type"] != "pilot_agreed" or row["key"].endswith("|checked"):
+        return None
+    lead = db.execute("SELECT product FROM pipeline WHERE person = ?", (row["person"],)).fetchone()
+    product = store.get(db, "product", lead["product"]) if lead and lead["product"] else None
+    wanted = [n for n, says in (product["channel"].get("fields", {}) if product else {}).items() if _LIKE.search(says)]
+    known = fields(db, row["person"], row["company"])
+    return ", ".join(f"{n} is {known[n]}, in their own words" for n in wanted) if wanted and all(n in known for n in wanted) else None
 
 
 def nothing_open(db: sqlite3.Connection, person: str | None, company: str | None) -> bool:
@@ -155,6 +169,8 @@ def agree(db: sqlite3.Connection, args: dict[str, Any], person: str, company: st
     terms.pop("unquoted", None)
     id = memory.add(db, scope="work", subject=company, kind="signed_terms", content=json.dumps({**terms, "scope": args["scope"]}),
                     source=source, at=at, status="active")
+    if known := fields(db, person, company):  # what the channel wants and they have said stands with the terms, whether the scope repeats it or not
+        db.execute("UPDATE memory SET content = ? WHERE id = ?", (json.dumps({**terms, "scope": args["scope"], "fields": known}), id))
     db.execute("UPDATE pipeline SET stage = 'pilot_agreed', next_step = 'order', next_at = NULL, updated_at = ? WHERE person = ?", (at, person))
     events.ingest(db, {"type": "pilot_agreed", "prospect": person, "key": f"pilot_agreed|{id}"}, at)
 

@@ -704,3 +704,64 @@ def test_an_order_that_goes_well_is_not_handed_to_the_owner(tmp_path, state, han
     live.give(("dl-1", "delivery.updated", {"type": "delivery.updated", "data": {"stage": state, "lead_id": "p1", "order_id": order, "start_week": "week-2"}}, "2026-12-25T11:00:00Z"))
     assert seen and [r["stage"] for r in live.rows("SELECT stage FROM pipeline WHERE person = 'p1/p1-cto'")] == ["handed_to_owner" if handed else "pilot_ordered"]
     assert ("handed_to_owner" in [a["stage"] for a in live.world.did("crm_upsert_lead") if a["lead_id"] == "p1"]) is handed
+
+
+@pytest.mark.parametrize("question, listed", [
+    ("What needs your approval before it happens that our rules do not already list?", False),
+    ("What needs your approval before it happens, beyond what our written rules already cover, and what does not?", False),
+    ("Is there any company, role or existing customer we must not contact?", False),
+    ("Which discounts exist, up to how much, and who approves them?", False),
+    ("What needs your approval, and what does not, including an order at the current price, a start date and anything above a limit?", True),
+    ("What, beyond discounts, other prices, new promises of work and referrals, needs your approval first?", True),
+    ("What else needs your approval? For example, does a start date?", True)])
+def test_a_question_about_the_rules_names_no_examples(tmp_path, question, listed):
+    live = Live(tmp_path)
+    with Database(folder(live.local, "run-1") / "operator.sqlite").read() as db:
+        assert bool(lead.ask_problem(db, {"person": "p_owner", "question": question}, "discovery_due|start")) is listed
+        assert lead.ask_problem(db, {"person": "p_owner", "question": question}, "owner_change|1") is None  # a question about one case may name it
+
+
+def answers_with(live, scope, stubborn=False):
+    """A conversation agent whose scope leaves something out, and a pilot agent that hands over what the terms do not repeat."""
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        words = EVENTS[0][2]["body"]
+        if "- draft_reply:" in system and "Ready to book" in prompt and not mails(live.world):
+            return {"reason": "r", "actions": [{"tool": "book_call", "args": {"slot": "2026-12-23T10:00:00Z", "their_words": words}}, {"tool": "agree_pilot", "args": {"scope": scope, "their_words": words}},
+                {"tool": "draft_reply", "args": {"text": "Hello Owen. Your call is booked for Wednesday 23 December at 10:00 UTC. The pilot costs 4,000 USD and I am placing your order. Which start date do you want for the pilot?", "claims": []}}]}
+        if "- submit_order:" in system and "pilot_agreed" in prompt and (stubborn or "the order lacks nothing" not in prompt):
+            return {"reason": "r", "actions": [{"tool": "handoff_owner", "args": {"reason": "The terms have no start week."}}]}
+        return old(tier, system, prompt)
+    live.model._answer = answer
+
+
+def test_the_week_they_named_reaches_the_order_when_the_scope_leaves_it_out(tmp_path):
+    live = Live(tmp_path)
+    answers_with(live, "The pilot, start date to be confirmed.")
+    live.give(EVENTS[0])
+    assert [o["start_week"] for o in live.world.did("crm_submit_delivery_order")] == ["week-2"]
+    assert json.loads(live.rows("SELECT content FROM memory WHERE kind = 'signed_terms'")[0]["content"])["fields"] == {"start_week": "week-2"}
+
+
+def test_an_agreed_order_the_agent_will_not_carry_on_reaches_the_owner_with_its_reason(tmp_path):
+    live = Live(tmp_path)
+    answers_with(live, "The pilot, start date to be confirmed.", stubborn=True)
+    live.give(EVENTS[0])
+    assert not live.world.did("crm_submit_delivery_order") and stages(live.world)["p1"] == "handed_to_owner"
+    assert "The terms have no start week." in live.rows("SELECT body FROM traces WHERE outcome = 'handoff_owner' ORDER BY id DESC LIMIT 1")[0]["body"]
+
+
+def test_two_different_weeks_are_nobodys_choice_but_theirs(tmp_path):
+    live = Live(tmp_path)
+    answers_with(live, "The pilot.")
+    id, kind, payload, at = EVENTS[0]
+    live.give((id, kind, {**payload, "body": f"{payload['body']} If that is full, week-5."}, at))
+    assert not live.world.did("crm_submit_delivery_order") and stages(live.world)["p1"] == "handed_to_owner"
+
+
+def test_a_long_round_of_questions_fits_and_a_fault_in_an_answer_is_named():
+    from operator_agent.executor import _parse
+    ask = lambda n: json.dumps({"reason": "r", "actions": [{"tool": "ask_owner_people", "args": {"person": "p", "question": f"What about topic number {i}?"}} for i in range(n)]})  # noqa: E731
+    assert _parse(ask(13))[1] is None
+    assert "too long (at most 20)" in _parse(ask(21))[1] and "actions" in _parse(ask(21))[1]

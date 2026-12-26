@@ -130,6 +130,9 @@ def enough(db: sqlite3.Connection, key: str, to: str) -> str | None:
     return None
 
 
+_EXAMPLES = re.compile(r"\b(?:for example|for instance|such as|including|e\.g\.)|\b(?:beyond|besides|except for) [^,?]+,[^,?]+,", re.I)
+
+
 def ask_problem(db: sqlite3.Connection, args: dict[str, Any], about: str | None = None) -> str | None:
     if about and about.endswith(CHECKED):
         return "you asked about this order already: place it, or hand it to the owner when an answer speaks against it or none came"
@@ -137,6 +140,8 @@ def ask_problem(db: sqlite3.Connection, args: dict[str, Any], about: str | None 
     ids = [p["id"] for p in owner["people"]] if owner else []
     if args["person"] not in ids:
         return f"person must be one of the owner's people: {ids}"
+    if about and about.startswith("discovery_due") and _EXAMPLES.search(args["question"]):
+        return "this question names examples, and people answer the example and leave out what we did not think of: ask about the one topic in one short sentence, and put another topic in its own question"
     if any((q["to"] == args["person"] or q["answer"]) and _plain(q["question"]) == _plain(args["question"]) for q in questions(db)):
         return "you asked this already"
     return None

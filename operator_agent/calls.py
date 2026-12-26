@@ -134,7 +134,8 @@ def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, co
 
 
 def booked(db: sqlite3.Connection, row: sqlite3.Row, at: str) -> None:
-    db.execute("UPDATE pipeline SET stage = 'call_booked', next_step = 'call', next_at = ?, updated_at = ? WHERE person = ? AND stage NOT LIKE 'pilot_%'", (json.loads(row["body"])["slot"], at, row["person"]))
+    """The call stands. It takes nobody back from the owner, and undoes no opt-out, that came while it was on its way."""
+    db.execute("UPDATE pipeline SET stage = 'call_booked', next_step = 'call', next_at = ?, updated_at = ? WHERE person = ? AND stage NOT LIKE 'pilot_%' AND stage NOT IN ('handed_to_owner', 'opted_out')", (json.loads(row["body"])["slot"], at, row["person"]))
 
 
 # What they told us that decides whether the call counts
