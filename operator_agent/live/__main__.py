@@ -19,8 +19,10 @@ from pathlib import Path
 
 import yaml
 
+from ..front_door.__main__ import relay_url
 from ..front_door.store import Store
 from ..front_door.tools import newest
+from ..mcp import down
 from ..model import ModelError
 from ..openrouter import NoKey, OpenRouter, connect, settings
 from . import mapping
@@ -84,10 +86,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="operator_agent.live", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", nargs="?", default="status", choices=("run", "status", "tools", "check", "stop", "resume", "put", "work"))
     parser.add_argument("entry", nargs="*", metavar="KIND FILE")
-    parser.add_argument("--anyway", action="store_true", help="with `run`: start although the models have too little credit, so that events are still taken")
+    parser.add_argument("--anyway", action="store_true", help="with `run`: start although the models have too little credit or the market does not answer")
     parser.add_argument("--local", type=Path, default=LOCAL, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.command == "run":
+        if not args.anyway and (why := down(relay_url())):
+            print(f"not started: the market does not answer ({why}), and a run would lose every event. `run --anyway` starts all the same.", file=sys.stderr)
+            return 1
         if settings().get("live_limit_usd") and not args.anyway:
             try:
                 short = short_of(connect(live=True), settings().get("live_needs_usd", 0))

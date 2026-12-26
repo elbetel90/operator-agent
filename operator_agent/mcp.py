@@ -25,6 +25,16 @@ def safe(url: Any) -> bool:
         return False
 
 
+def down(url: str, transport: httpx.BaseTransport | None = None) -> str | None:
+    """Why nothing can work at this address now, asked without our key. An answer that refuses us is an answer: something is there."""
+    try:
+        with httpx.Client(transport=transport, timeout=15) as client:
+            code = client.get(url).status_code
+    except httpx.HTTPError as e:
+        return type(e).__name__
+    return f"http_{code}" if code >= 500 else None
+
+
 class McpError(Exception):
     """A call failed. The message is a short code, never a body or a key."""
 

@@ -219,6 +219,8 @@ class Executor:
     def _left_out(self, agent: dict[str, Any], output: dict[str, Any], row: sqlite3.Row) -> str | None:
         """What they plainly asked for, the owner lets us do at once, and the answer forgot."""
         done, may = {a["tool"] for a in output["actions"]}, {t["name"] for t in agent["tools"]}
+        if row["type"] == "redraft" and not output.get("read_skills"):
+            return self._lost(output, row)
         if row["type"] != "reply" or output.get("read_skills") or done & set(actions.FIRST):
             return None
         out = []
@@ -233,6 +235,19 @@ class Executor:
             if reply and "?" not in reply and "handoff_owner" not in done and calls.never_asked(db, row["person"], row["company"]):
                 out.append("we have not asked them anything yet: end the reply with one short question about the first thing that is not known yet")
             if reply and "agree_pilot" in done and calls.never_asked(db, row["person"], row["company"]) and (question := pilots.start_unasked(db, row["person"], reply)):
+                out.append(f"they order and have named no exact day: the one question of the reply has to be understood without the rest, so ask exactly this, and leave any other question for later: {json.dumps(question)}")
+        return "; ".join(out) or None
+
+    def _lost(self, output: dict[str, Any], row: sqlite3.Row) -> str | None:
+        """What a first answer to an order has to hold, and its rewrite dropped."""
+        reply = " ".join(str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply")
+        if not reply or json.loads(row["body"]).get("kind") != "reply":
+            return None
+        with self.database.read() as db:
+            if not pilots.just_taken(db, row["person"], row["company"]):
+                return None
+            out = [f"they have one order, the one they place with the message you answer: leave out {json.dumps(s)}, and say that this order is being placed" for s in pilots.as_old(reply)]
+            if calls.never_asked(db, row["person"], row["company"]) and (question := pilots.start_unasked(db, row["person"], reply if "?" in reply else f"{reply} ?")):
                 out.append(f"they order and have named no exact day: the one question of the reply has to be understood without the rest, so ask exactly this, and leave any other question for later: {json.dumps(question)}")
         return "; ".join(out) or None
 
@@ -251,6 +266,8 @@ class Executor:
             return "their order is in work, their call is booked, we have answered, and this message asks for nothing new: keep what they said, and write nothing. They hear from us when there is news of the order"
         if action["tool"] == "draft_reply" and row["type"] == "reply" and row["key"].startswith(HEARD) and pilots.answered_before(db, row["person"]):
             return "our last message said no to this, and the owner has it: write nothing, because the same answer again only repeats it"
+        if action["tool"] == "agree_pilot" and row["type"] == "redraft" and pilots.just_taken(db, row["person"], row["company"]):
+            return "you took this order with the draft that came back, and it stands: leave agree_pilot out, and tell them that their order is being placed. There is no other order"
         if action["tool"] == "handoff_owner" and lead.unopposed(db, row["key"]):
             return "everybody asked about this order has answered, and nobody said anything against it, so the check is made: place it with submit_order"
         if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 from helpers import loaded
 
-from operator_agent import claims, prices, signals
+from operator_agent import claims, pilots, prices, signals
 from operator_agent.evals.results import RESULTS
 from operator_agent.redact import redact, scrub
 from operator_agent.registry import store
@@ -240,3 +240,14 @@ def test_how_far_their_order_is_needs_no_evidence(text, fine):
 def test_a_need_we_refuse_is_known_in_other_words(asked, found):
     products = [{"name": "Night Harness", "does_not": [{"id": "x", "text": "We do not offer FedRAMP, on-prem air-gapped deployment, or 99.99% SLA."}]}]
     assert bool(claims.refused_need([asked], "No, Night Harness does not support on-prem air-gapped deployments.", products)) is found
+
+
+@pytest.mark.parametrize("text, fine", [("Which day in week 2 would suit you best?", True), ("What is the best day for you?", True), ("Which start works best for your team?", True), ("Did you know we are the best?", False), ("Would you like the best product, guaranteed?", False), ("Our product suits you best.", False)])
+def test_asking_what_they_prefer_claims_nothing(text, fine):
+    product = {"id": "p", "name": "Night Harness", "delivers": "A tested release.", "for_whom": "Teams.", "lead_time": "a week", "terms": [], "objections": [], "prices": [], "evidence": [], "known_gaps": [], "does_not": [], "fit_signs": []}
+    assert (not claims.check(text, [], [product]).wrong) is fine
+
+
+@pytest.mark.parametrize("text, old", [("Your company already has an order in work on our side.", True), ("I have not placed a second one.", True), ("I am placing your order for the pilot at 4000 USD.", False), ("We already have your address.", False)])
+def test_a_new_order_is_not_spoken_of_as_an_old_one(text, old):
+    assert bool(pilots.as_old(text)) is old

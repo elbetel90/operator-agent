@@ -31,6 +31,7 @@ def _ordered_unasked(db: sqlite3.Connection, product: dict[str, Any], words: str
 _WANTS_MORE = re.compile(r"\?|\b(?:no|not|never|\w+n't|cannot|but|cancel\w*|chang\w*|instead|stop|wait|hold|later|earlier|sooner|delay\w*|postpone\w*|discount\w*|cheaper|lower|less|problem\w*|wrong|mistake|also|another|more|"
                          r"add|extra|call|please|can|could|would|send|need\w*|when|until|unless|if)\b", re.I)
 _FIGURE = re.compile(r"\d[\d,.:]*|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
+_FROM_BEFORE = re.compile(r"\balready (?:has|have|had|got) (?:an?|one|your|the) (?:[\w-]+ ){0,3}?order\b|\border (?:[\w-]+ ){0,3}?already\b|\b(?:second|another|duplicate) (?:one|order)\b", re.I)
 _START = re.compile(r"\bdates?\b", re.I)
 _LIKE = re.compile(r"\bwritten like (\S+?)[.,;]?(?:\s|$)")
 
@@ -62,6 +63,17 @@ def nothing_open(db: sqlite3.Connection, person: str | None, company: str | None
         return False
     figures = lambda texts: {m.lower().replace(",", "").rstrip(".:") for t in texts for m in _FIGURE.findall(t)}  # noqa: E731
     return not any(_WANTS_MORE.search(t) for t in new) and figures(new) <= figures([*before, terms[0]["content"]])
+
+
+def just_taken(db: sqlite3.Connection, person: str | None, company: str | None) -> bool:
+    """Their order is taken, and no message of ours has reached them since, so they have not heard of it."""
+    terms = memory.current(db, "work", ("signed_terms",), (company or "",), "active")
+    return bool(terms) and not db.execute("SELECT 1 FROM outbox WHERE person = ? AND kind IN ('reply', 'update') AND status IN ('sent', 'sending') AND sent_at >= ?", (person, terms[0]["at"])).fetchone()
+
+
+def as_old(reply: str) -> list[str]:
+    """Sentences that speak of their new order as one from before, or of a second one."""
+    return [s for s in claims.sentences(reply) if _FROM_BEFORE.search(s)]
 
 
 def answered_before(db: sqlite3.Connection, person: str | None) -> bool:

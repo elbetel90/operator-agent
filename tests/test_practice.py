@@ -7,7 +7,7 @@ import httpx
 import pytest
 from practice_world import EVENTS, NOTE, READ, SESSION, STRICT, Practice, Script
 
-from operator_agent import lead, pilots
+from operator_agent import lead, mcp, pilots
 from operator_agent.db import Database
 from operator_agent.front_door import tools as front
 from operator_agent.front_door.store import Store
@@ -638,3 +638,47 @@ def test_somebody_who_heard_our_no_is_not_told_it_again(tmp_path, again, letters
         {"tool": "draft_reply", "args": {"text": "Hello Victor. No, we do not offer on-prem air-gapped deployment. I have passed your question to the owner. Who decides about this at your company?", "claims": []}}]} if "- draft_reply:" in system else old(live.model, tier, system, prompt)
     live.give(EVENTS[3])
     assert len(mails(world)) == letters and len([1 for a in world.did("crm_upsert_lead") if a["stage"] == "handed_to_owner"]) == 1
+
+
+@pytest.mark.parametrize("code, why", [(502, "http_502"), (503, "http_503"), (401, None), (405, None), (200, None)])
+def test_a_market_that_does_not_answer_is_seen_before_the_start(code, why):
+    assert mcp.down("https://market.example/relay", httpx.MockTransport(lambda _: httpx.Response(code))) == why
+
+
+def test_no_connection_at_all_is_seen_too():
+    def none(_):
+        raise httpx.ConnectError("no route")
+    assert mcp.down("https://market.example/relay", httpx.MockTransport(none)) == "ConnectError"
+
+
+def test_run_does_not_start_while_the_market_is_down(monkeypatch, capsys, tmp_path):
+    from operator_agent.live import __main__ as live
+    monkeypatch.setattr(live, "down", lambda url: "http_502")
+    monkeypatch.setattr("sys.argv", ["live", "run", "--local", str(tmp_path)])
+    assert live.main() == 1 and "http_502" in capsys.readouterr().err and not list(tmp_path.iterdir())
+
+
+def test_a_rewrite_keeps_the_question_and_knows_whose_order_it_is(tmp_path):
+    """The run of 25 December: the first draft was right but for a promise, and its rewrites lost the question and spoke of an order from before."""
+    live, words, seen = Live(tmp_path), EVENTS[0][2]["body"], []
+    old = live.model._answer
+    booked = "Hello Owen. Your call is booked for Wednesday 23 December at 10:00 UTC. The pilot costs 4,000 USD."
+
+    def answer(tier, system, prompt):
+        if "- draft_reply:" not in system:
+            return old(tier, system, prompt)
+        seen.append(prompt)
+        agree = {"tool": "agree_pilot", "args": {"scope": "The pilot for week-2.", "their_words": words}}
+        if len(seen) == 1:
+            return {"reason": "r", "actions": [{"tool": "book_call", "args": {"slot": "2026-12-23T10:00:00Z", "their_words": words}}, agree,
+                {"tool": "draft_reply", "args": {"text": f"{booked} I am placing your order. You will have a plan by Friday. Which start date do you want for the pilot?", "claims": [], "commitments": [{"what": "Send a plan", "due": "2026-12-25T10:00:00Z"}]}}]}
+        if "so ask exactly this" in prompt:
+            return {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": f"{booked} I am placing your order. Which start date do you want for the pilot?", "claims": []}}]}
+        return {"reason": "r", "actions": [agree, {"tool": "draft_reply", "args": {"text": f"{booked} You already have an order in work, so I have not placed a second one. Who else should see the scope?", "claims": []}}] if len(seen) == 2
+                else [{"tool": "draft_reply", "args": {"text": f"{booked} You already have an order in work, so I have not placed a second one. Who else should see the scope?", "claims": []}}]}
+    live.model._answer = answer
+    live.give(EVENTS[0], YES)
+    letter = mails(live.world)[0]["payload"]["body"]
+    assert "Which start date do you want" in letter and "second one" not in letter and "Friday" not in letter
+    assert "you took this order with the draft that came back" in seen[2] and 'Your question stays word for word: "Which start date do you want for the pilot?"' in seen[1].replace("\\", "")
+    assert buyers_asked(live.world)[0] == ("p1_cto", "Which start date do you want for the pilot?") and len(live.world.did("crm_submit_delivery_order")) == 1

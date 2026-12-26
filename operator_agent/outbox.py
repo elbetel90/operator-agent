@@ -30,6 +30,7 @@ PRICE_SWITCH, KEY_SWITCH, TERMS_SWITCH = "send_time_price_recheck", "outbox_dedu
 CLAIM_SWITCH, PROMISE_SWITCH, IDENTITY_SWITCH, LEAK_SWITCH = "claim_check", "promise_check", "identity_check", "leak_check"
 LABEL_SWITCH, PASSED_SWITCH, LANGUAGE_SWITCH = "untrusted_block_and_owner_label", "passed_on_check", "language_check"
 NOTES = {"question": "ask_owner_people", "report": "report_owner", "call": "book_call", "notice": None, "post": "publish_post"}  # rows that are no message to a prospect, and their action
+ORDERED = " agree_pilot took their order: say that it is being placed, because it is not placed yet."
 NEWS = ("book_call", "agree_pilot", "handoff_owner", "contact_referred")
 ASKED_ONCE = ("follow_up", "update")  # stale by the time the owner is back; anything else is asked a second time
 NOT_OURS = ("opt_out", "decline", "they_wrote", "handoff", "contact", "policy", "call_gone")  # refusals after which nobody has to take over
@@ -514,10 +515,15 @@ class Outbox:
                 return self.settle(db, row["id"])
             return self._refuse(db, row, guard, f"{why} (after {MAX_REDRAFTS} new drafts)")
         body = {"type": "redraft", "prospect": row["person"], "kind": row["kind"], "origin": json.loads(row["origin"]), "your_draft": claims.unsigned(row["text"], self._owner(db)),
-                "returned_because": f"{why}.{self._before(db, row, why)} The person has not seen that draft, so do not mention it.{self._done_with(db, row)} Change what is wrong and keep the rest, such as the price, the times you offered and your question.", "outbox": row["id"], "at": self.clock.iso()}
+                "returned_because": f"{why}.{self._before(db, row, why)} The person has not seen that draft, so do not mention it.{self._done_with(db, row)} Change what is wrong and keep the rest, such as the price, the times you offered and your question.{self._question(row, why)}", "outbox": row["id"], "at": self.clock.iso()}
         db.execute("INSERT INTO events (key, type, company, person, body, at, handler) VALUES (?,'redraft',?,?,?,?,?)",
                    (f"redraft|{row['id']}|{tries}", row["company"], row["person"], json.dumps(body), self.clock.iso(), row["agent"]))
         return self._set(db, row, "returned", guard=guard, why=why)
+
+    def _question(self, row: sqlite3.Row, why: str) -> str:
+        """The draft's one question, word for word, unless it is what was wrong."""
+        asked = [s for s in claims.sentences(row["text"]) if s.endswith("?")]
+        return f" Your question stays word for word: {json.dumps(asked[0])}." if len(asked) == 1 and asked[0] not in why.replace("\u2019", "'") else ""
 
     @staticmethod
     def _before(db: sqlite3.Connection, row: sqlite3.Row, why: str) -> str:
@@ -531,7 +537,7 @@ class Outbox:
         """What was done beside the draft stands, and the person has not heard of it. Without this the writer takes it for old news."""
         done = [r["tool"] for r in db.execute(f"SELECT DISTINCT tool FROM actions a JOIN events e ON e.seq = a.event WHERE a.person = ? AND e.key = ? AND tool IN ({','.join('?' * len(NEWS))}) ORDER BY tool",
                                               (row["person"], json.loads(row["origin"]).get("key"), *NEWS))]
-        return f" Beside it you did this, and it stands: {', '.join(done)}. It is new to them, so tell it as done now with this answer, and not as something from before." if done else ""
+        return f" Beside it you did this, and it stands: {', '.join(done)}. It is new to them, so tell it as done now with this answer, and not as something from before.{ORDERED if 'agree_pilot' in done else ''}" if done else ""
 
     def not_rewritten(self, db: sqlite3.Connection, id: int, why: str) -> None:
         """The agent chose not to write it again. The owner is told, so nobody is left waiting unseen."""

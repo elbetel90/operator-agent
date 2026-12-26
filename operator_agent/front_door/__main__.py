@@ -19,6 +19,11 @@ from .capture import Capture
 from .relay import FrontDoor, Refused, RelayClient
 from .store import Store
 
+
+def relay_url() -> str:
+    return os.environ.get("SIMHOURS_RELAY_URL", "https://simhours.10academy.org/api/mcp/relay")
+
+
 def read_key(path: Path) -> str:
     if not path.is_file():
         raise SystemExit(f"no relay key at {path}: register the endpoint and save its key there")
@@ -37,7 +42,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     key = read_key(Path(os.environ.get("SIMHOURS_OPERATOR_KEY_FILE", "~/.config/simhours/operator-relay.key")).expanduser())
-    url = os.environ.get("SIMHOURS_RELAY_URL", "https://simhours.10academy.org/api/mcp/relay")
+    url = relay_url()
     lock = alone(local, "relay")
     client, store = RelayClient(url, key), Store(local / DOOR)
     door = FrontDoor(client, store, Capture(local / "contract-capture.jsonl"), stopped=lambda: halt(store, local))

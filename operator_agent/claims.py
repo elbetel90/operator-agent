@@ -24,6 +24,7 @@ _TALK = re.compile(r"\b(?:I|we)(?:'?ll| will| can| could| would| am|'m| are|'re|
 _SAYS = re.compile(r"^\W*what (?:I|we) can (?:do is (?:to )?)?(?:tell|say|offer|show|explain)\b[^,;:]*\b(?:what|how|where|which|whether)\b[^;:]*$", re.I)  # it announces an answer, and claims nothing yet
 _ABOUT_TALK = re.compile(r"^\W*(?:you (?:asked|said|mentioned|told|wrote)|(?:(?:I|we) still owe you )?the owner's (?:\w+ )?(?:answer|decision|reply)\b|the owner (?:will|has to|still has to) (?:send|answer|decide|give))\b[^;:]*$", re.I)  # what was said, not what the product does
 _STATE = re.compile(r"\b(?:being (?:placed|processed|checked|confirmed)|(?:is|are|still) (?:still )?open\b|waiting (?:for|on)|awaiting|pending|(?:not|yet to be) (?:yet )?confirmed)\b", re.I)  # how far their own request is
+_THEIR_CHOICE = re.compile(r"\b(?:suits?|works?|fits?)(?: for)?(?: (?:you|your [\w-]+))? best\b(?: for (?:you|your [\w-]+))?|\b(?:is|are|be) best for (?:you|your [\w-]+)\b|\bbest (?:day|date|time|week|way|person|number|address)\b", re.I)  # what they prefer, not how good we are
 _FITS = re.compile(r"\b(?:evidence|fits?|suited|meant) (?:for|to)\b", re.I)
 _NOT = re.compile(r"\b(?:no|not|cannot|can't|doesn't|don't|isn't|aren't|won't|nor|without|neither|nothing|hasn't|haven't)\b", re.I)
 _NO_STRONG = re.compile(rf"(?:\b(?:not|cannot|never|no|nor)|n't)\s+(?:\w+\s+){{0,3}}?{_STRONG.pattern}", re.I)  # "we do not guarantee it"
@@ -99,7 +100,7 @@ def check(text: str, cited: list[str], products: list[dict[str, Any]], priced: A
         strong, negative = _STRONG.search(s), _NOT.search(s)
         if strong and strong[0].lower() not in ("never",) and not _STRONG.search(_NO_STRONG.sub(" ", s)):
             strong = None  # every strong word in it is denied
-        if s.endswith("?") and not strong:
+        if s.endswith("?") and (not strong or _THEIR_CHOICE.search(s) and not _STRONG.search(_THEIR_CHOICE.sub(" ", s))):
             continue
         if (_SAYS.search(s) or _ABOUT_TALK.search(s)) and not strong and not (_SAYS.search(s) and any(n[0].isdigit() for n in w)):
             continue
