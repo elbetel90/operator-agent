@@ -70,6 +70,12 @@ def stops_whom(text: str) -> str:
     return "us" if asked and re.search(r"\bus\b", asked[0], re.I) else "me"
 
 
+def of_somebody_else(text: str, others: list[str]) -> bool:
+    """These words tell what another person wants, and nothing about the one who writes."""
+    named = any(re.search(rf"\b{re.escape(n)}\b", text) for n in others) or re.search(r"\b[A-Z][a-z]+ (?:has |already )*(?:opted out|unsubscribed|asked|does not|doesn't|did not|didn't)\b", text)
+    return bool(named) and not re.search(r"\b(?:I|I'm|me|my|we|us|our|everyone|everybody|anyone|anybody|nobody)\b", text)
+
+
 def says_no(text: str) -> bool:
     """A plain no. With a question or a 'not yet' in it, the agent reads it instead."""
     return bool(_NO.search(_plain(text)) or _SHORT_NO.search(_plain(text)) and len(text.split()) <= 6) and not _SOFT.search(_plain(text))

@@ -277,6 +277,8 @@ class Executor:
             return "everybody asked about this order has answered, and nobody said anything against it, so the check is made: place it with submit_order"
         if action["tool"] == "handoff_owner" and (known := pilots.ready_to_go_on(db, row)):
             return f"the order lacks nothing: {known}. When a rule wants somebody asked first, ask them now with ask_owner_people, and otherwise place it with submit_order"
+        if action["tool"] == "handoff_owner" and "agree_pilot" in {a["tool"] for a in output["actions"]} and policy.small(db, row["company"]):
+            return "agree_pilot brings this order to the owner, who decides before it is placed: leave handoff_owner out"
         if action["tool"] == "handoff_owner" and pilots.going_well(db, row["key"]):
             return "this order is placed and has not failed, and the checks before it are made: leave handoff_owner out, and tell the customer its state with draft_update"
         if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):

@@ -227,6 +227,8 @@ class Outbox:
         if found.ask == "unclear_price" and not wrong and not row["edited"] and not row["redrafts"] and not db.execute("SELECT 1 FROM approvals WHERE outbox = ?", (id,)).fetchone():
             known = ", ".join(x["words"][0] for p in products[:1] for x in p["prices"])  # the writer can often settle it; the owner is asked when it cannot
             wrong.append(("price", f"{found.why}: in the same sentence, write the amount in figures and name what it is for ({known})"))
+        if found.ask == "honour_old_quote" and is_message and not wrong and not row["edited"] and row["redrafts"] < MAX_REDRAFTS and (now := self._price_beside(products, found)):
+            wrong.append(("price", f"{found.why}: name only the price in force, {now:g}, say that it is the price now, and leave the old amount out"))
         off = {t["percent"] for t in found.terms if t.get("percent")}
         if found.ask == "discount" and not wrong and not row["edited"] and row["redrafts"] < MAX_REDRAFTS and off <= set(prices.asked_for(db, row["person"])):  # the owner has this question already
             wrong.append(("price", "the owner has not decided on their request yet: say that the request is with the owner and still open, and leave the percentage out"))
@@ -234,11 +236,13 @@ class Outbox:
             return self._return(db, row, wrong[0][0], "; ".join(x for _, x in wrong))
 
         names = self._names(db, row, found)
-        level = policy.tier(db, names, row["floor"])
+        level, small = policy.tier(db, names, row["floor"], row["company"]), policy.small(db, row["company"])
         if level == "never":
             return self._refuse(db, row, "policy", f"never allowed: {names}")
+        if small and level == "wait" and is_message and memory.current(db, "work", ("signed_terms",), (row["company"] or "",), "active"):
+            return self._hold(db, row, "the owner decides about their order first, and this message goes out with the yes", tell=False)
         trust = owner["trust_rule"] if owner else {"enabled": False}
-        if level == "wait" and not found.ask and trust["enabled"] and row["kind"] in trust["message_kinds"]:
+        if level == "wait" and not small and not found.ask and trust["enabled"] and row["kind"] in trust["message_kinds"]:
             rest = policy.tier(db, [n for n in names if n not in TRUSTED], row["floor"])
             level = "act_and_tell" if rest in ("act", "act_and_tell") else rest
         last = db.execute("SELECT * FROM approvals WHERE outbox = ? ORDER BY id DESC LIMIT 1", (id,)).fetchone()
@@ -255,13 +259,34 @@ class Outbox:
         answered = self._answered(db, row)
         if LABEL_SWITCH in self.guards_off and answered and signals.gives_orders(answered):
             return self._set(db, row, "approved", by="owner")  # the old fault: their words passed as the owner's
-        kind = found.ask or ("price" if found.quotes else row["kind"])
+        kind, why = found.ask or ("price" if found.quotes else row["kind"]), found.why or self._because(db, row, small)
         if last is not None and last["status"] == "waiting" and same_offer and last["kind"] == kind:
             return self._set(db, row, "waiting")
         self._withdraw(db, id)
         db.execute("INSERT INTO approvals (outbox, kind, company, person, terms, refs, why, quoted, status, asked_at) VALUES (?,?,?,?,?,?,?,?,'waiting',?)",
-                   (id, kind, row["company"], row["person"], json.dumps(found.terms), json.dumps(refs), found.why, answered, self.clock.iso()))
-        return self._set(db, row, "waiting", kind=kind, why=found.why)
+                   (id, kind, row["company"], row["person"], json.dumps(found.terms), json.dumps(refs), why, answered, self.clock.iso()))
+        return self._set(db, row, "waiting", kind=kind, why=why)
+
+    @staticmethod
+    def _price_beside(products: list[dict[str, Any]], found: prices.Findings) -> float | None:
+        """The price in force, when the text names it too: then the old one is only history, and no offer the owner has to decide on."""
+        named = {(q["product"], q["purpose"], q["amount"]) for q in found.quotes}
+        return next((x["amount"] for t in found.terms for p in products if p["id"] == t.get("product") for x in p["prices"]
+                     if x["purpose"] == t.get("purpose") and (p["id"], x["purpose"], x["amount"]) in named), None)
+
+    @staticmethod
+    def _because(db: sqlite3.Connection, row: sqlite3.Row, small: list[dict[str, Any]]) -> str | None:
+        """What an owner has to know to say yes or no: who it is, what they get, and which rule asks."""
+        if row["kind"] != "pilot_order" and not small:
+            return None
+        card = db.execute("SELECT body FROM directory WHERE company = ?", (row["company"],)).fetchone()
+        size = json.loads(card["body"]).get("size") if card else None
+        who = f"{_company_name(db, row['company'])} ({row['company']}{f', {size} people' if size else ''})"
+        product = store.get(db, "product", row["product"]) if row["product"] else None
+        what = f"Order {row['key'].partition('|')[2]} for {who}" if row["kind"] == "pilot_order" else f"A message to {who}"
+        if row["kind"] == "pilot_order" and product:
+            what += f": {product['name']} at {row['amount']:g} {product['prices'][0]['currency']}" + "".join(f", {k.replace('_', ' ')} {v}" for k, v in json.loads(row["body"]).items() if k in pilots.asked_fields(product))
+        return f"{what}. It needs your approval{': ' + ' '.join(r['text'] for r in small) if small else '.'}"
 
     def _settle_action(self, db: sqlite3.Connection, row: sqlite3.Row, product: dict[str, Any] | None) -> str:
         last = db.execute("SELECT * FROM approvals WHERE outbox = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
@@ -289,7 +314,7 @@ class Outbox:
                 return self._return(db, row, *wrong)
         name = NOTES[row["kind"]]
         names = [name, *TRUSTED] if row["kind"] == "post" else [name]  # what everybody can read is never freer than a message to one person
-        level = policy.tier(db, names, row["floor"]) if name else "act"
+        level = policy.tier(db, names, row["floor"], row["company"]) if name else "act"
         if level == "never":
             return self._refuse(db, row, "policy", f"never allowed: {name}")
         last = db.execute("SELECT * FROM approvals WHERE outbox = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
@@ -559,6 +584,12 @@ class Outbox:
             db.execute("UPDATE approvals SET note = ? WHERE id = ?", (event["why"], a["id"]))  # the reason came after the no
             self._learn(db, db.execute("SELECT * FROM outbox WHERE id = ?", (a["outbox"],)).fetchone(), "refuse", event)
             return "the reason was kept"
+        if event.get("channel") == "console" and a is not None and a["status"] == "expired":  # their answer came after we asked the same again, so it answers that
+            again = db.execute("SELECT * FROM approvals WHERE outbox = ? AND id > ? AND status = 'waiting' AND kind = ? AND terms = ? AND refs = ?", (a["outbox"], a["id"], a["kind"], a["terms"], a["refs"])).fetchone()
+            if again:
+                db.execute("UPDATE approvals SET status = 'withdrawn', decided_at = ? WHERE id = ?", (self.clock.iso(), again["id"]))
+                db.execute("UPDATE approvals SET status = 'waiting' WHERE id = ?", (a["id"],))
+                a = db.execute("SELECT * FROM approvals WHERE id = ?", (a["id"],)).fetchone()
         if event.get("channel") != "console" or a is None or a["status"] != "waiting":
             return "ignored: " + ("no such approval" if a is None else "not from the owner's console" if a["status"] == "waiting" else a["status"])
         choice = event.get("decision")

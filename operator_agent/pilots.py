@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import calls, claims, events, memory, prices, traces
+from . import calls, claims, events, memory, policy, prices, traces
 from .clock import VirtualClock, parse_time
 from .db import Database
 from .registry import store
@@ -35,6 +35,11 @@ _FIGURE = re.compile(r"\d[\d,.:]*|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b
 _FROM_BEFORE = re.compile(r"\balready (?:has|have|had|got) (?:an?|one|your|the) (?:[\w-]+ ){0,3}?order\b|\border (?:[\w-]+ ){0,3}?already\b|\b(?:second|another|duplicate) (?:one|order)\b", re.I)
 _START = re.compile(r"\bdates?\b", re.I)
 _LIKE = re.compile(r"\bwritten like (\S+?)[.,;]?(?:\s|$)")
+
+
+def asked_fields(product: dict[str, Any]) -> list[str]:
+    """What the channel wants to hear from the customer, and not from us."""
+    return [n for n, says in product["channel"].get("fields", {}).items() if _LIKE.search(says)]
 
 
 def fields(db: sqlite3.Connection, person: str | None, company: str | None) -> dict[str, str]:
@@ -117,7 +122,7 @@ def owed(db: sqlite3.Connection, person: str | None, company: str | None, now: d
     product = store.get(db, "product", row["product"]) if row and row["product"] else None
     if product is None or product["status"] != "live" or memory.current(db, "work", ("signed_terms",), (company or "",), "active") or _full(db, product, now):
         return None
-    return next((s for t in calls.unanswered(db, person) for s in re.split(r"(?<=[.!?])\s+|\n+", t) if _ordered_unasked(db, product, s)), None)
+    return next((s for t in calls.unanswered(db, person) for s in re.split(r"(?<=[.!?])\s+|\n+", t) if _ordered_unasked(db, product, s) and _terms(db, person, s)[0]), None)
 
 
 def _terms(db: sqlite3.Connection, person: str | None, words: str = "") -> tuple[dict[str, Any] | None, str | None]:
@@ -133,6 +138,8 @@ def _terms(db: sqlite3.Connection, person: str | None, words: str = "") -> tuple
     if quote is None:
         return None, f"we have not told them the price for {first['purpose']} yet, so they cannot have agreed to it"
     if quote["amount"] != first["amount"] and quote["version"] != product["version"]:
+        if _ordered_unasked(db, product, words) and policy.tier(db, ["submit_order"], company=(person or "").split("/")[0]) == "wait":  # nothing is placed before the owner's yes, and they hear the price now
+            return {"product": product["id"], "purpose": first["purpose"], "amount": first["amount"], "currency": first["currency"], "version": product["version"], "unquoted": True}, None
         return None, f"we quoted {quote['amount']:g} and the price is now {first['amount']:g}: tell them first"
     return {"product": product["id"], "purpose": first["purpose"], "amount": quote["amount"], "currency": first["currency"], "version": product["version"]}, None
 

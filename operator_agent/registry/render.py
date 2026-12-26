@@ -42,7 +42,7 @@ def rules_md(db: sqlite3.Connection) -> str:
     for r in entries(db, "rule"):
         scope, _, target = r["scope"].partition(":")
         check = r["check"]
-        how = {"tiers": lambda: "; ".join(f"{a.replace('_', ' ')}: {t.replace('_', ' ')}" for a, t in check["tiers"].items()),
+        how = {"tiers": lambda: "; ".join(f"{a.replace('_', ' ')}: {t.replace('_', ' ')}" for a, t in check["tiers"].items()) + (f", for companies with fewer than {check['companies_below']} people" if check.get("companies_below") else ""),
                "advice": lambda: "guidance the agent reads", "guard": lambda: f"{check['guard'].replace('_', ' ')} guard",
                }.get(check["kind"], lambda: f"{check['kind'].replace('_', ' ')} setting")()
         out += [f"{r['number']}. {r['text']}  ", f"   Owner: {r['owner']}. Scope: {scope}{f' ({target})' if target else ''}. "

@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import claims, memory, signals
+from . import claims, memory, prices, signals
 from .clock import parse_duration, parse_time
 from .registry import store
 
@@ -182,14 +182,18 @@ def handed_already(db: sqlite3.Connection, person: str | None, reason: str) -> b
     return any(claims.same_thing(reason, r["reason"] or "", 0.5) for r in old)
 
 
-def wrote_to_us(db: sqlite3.Connection, person: str, at: str) -> None:
+def wrote_to_us(db: sqlite3.Connection, person: str, at: str, text: str = "") -> None:
     """A message reopens a prospect who went quiet or said no, and ends the planned follow-ups. Whoever writes first gets a record.
 
     Somebody the owner has taken over stays with the owner, also when we answer them."""
     company = person.split("/")[0]
     known = db.execute("SELECT product FROM pipeline WHERE company = ? AND product IS NOT NULL ORDER BY updated_at DESC", (company,)).fetchone()
-    live = [p["id"] for p in store.entries(db, "product") if p["status"] == "live"]
-    product = known["product"] if known else live[0] if len(live) == 1 else None  # with one product on sale it can only be about that one
+    live = [p for p in store.entries(db, "product") if p["status"] == "live"]
+    product = known["product"] if known else live[0]["id"] if len(live) == 1 else None  # with one product on sale it can only be about that one
+    if product is None:  # else the one they name, or the one we told them a price for
+        quoted = [q["product"] for r in db.execute("SELECT quotes FROM outbox WHERE company = ? AND status = 'sent' ORDER BY id DESC", (company,)) for q in json.loads(r["quotes"])]
+        product = prices.meant(live, text) or next((q for q in quoted if any(p["id"] == q for p in live)), None)
     db.execute("INSERT OR IGNORE INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,?,'found',?)", (person, company, product, at))
+    db.execute("UPDATE pipeline SET product = ? WHERE person = ? AND product IS NULL", (product, person))
     db.execute(f"UPDATE pipeline SET next_step = 'answer', next_at = NULL, follow_ups = 0, updated_at = ?, stage = 'in_conversation' "
                f"WHERE person = ? AND stage NOT IN ({','.join('?' * len(KEPT))})", (at, person, *KEPT))

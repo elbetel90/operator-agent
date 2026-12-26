@@ -60,6 +60,11 @@
                   "kind": {
                      "const": "tiers"
                   },
+                  "companies_below": {
+                     "type": "integer",
+                     "minimum": 1,
+                     "description": "the tiers hold only for companies with fewer people than this"
+                  },
                   "tiers": {
                      "type": "object",
                      "minProperties": 1,

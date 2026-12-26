@@ -336,10 +336,18 @@ class Run:
         if price is None and e.get("amount_minor") is not None:
             logger.error("event %s: no product or price of ours fits it", id)
             self.trace("owner_price_not_placed", key=id, tell=True)
-        kept = {**(how.get("otherwise") or {}), **(self.get("kept") or {}), **{k: e[k] for k in how.get("otherwise") or {} if e.get(k) is not None}}
+        kept = {**(how.get("otherwise") or {}), **(self.get("kept") or {}), **{k: int(e[k]) if str(e[k]).isdigit() else e[k] for k in how.get("otherwise") or {} if e.get(k) is not None}}
         self.set("kept", kept)
+        self._rules_with(how.get("rules") or [], kept, id, at)
         if price:
-            self.door.before({"before": how.get("then")}, services.minor({**kept, **e, "amount": price["amount"], "key": f"set|{id}"}))
+            key = "|".join(str(x) for x in ("set", id, price["amount"], *kept.values()))  # other values are another call, and not a repeat of a refused one
+            try:
+                self.door.before({"before": how.get("then")}, services.minor({**e, **kept, "amount": price["amount"], "key": key}))
+            except ServiceError as err:
+                if not getattr(err, "answered", False):
+                    raise
+                logger.error("event %s: the world did not take the change: %s", id, err)  # a clear answer: everything behind this event must not wait for it
+                self.trace("owner_change_not_taken", key=id, why=str(err)[:200], tell=True)
         old, new = self._pages(), pages.fetch(self.door)
         fresh = {k: p for k, p in new.items() if p["text"] != old.get(k, {}).get("text")}
         if fresh:
@@ -347,6 +355,20 @@ class Run:
             self.set("pages", new)
             self.set(f"fresh|{id}", fresh)  # a second try sees the same text
         return "\n\n".join(x for x in (str(e["text"]), pages.words(self.get(f"fresh|{id}") or {})) if x)
+
+    def _rules_with(self, rules: list[dict[str, Any]], numbers: dict[str, Any], id: str, at: str) -> None:
+        """A number the owner sets may be one our code can hold to. The map says which rule it makes."""
+        entries = self.importer.current()
+        owner = next((b for (kind, _), b in entries.items() if kind == "owner"), None)
+        for r in rules:
+            value, old = numbers.get(r["with"]), entries.get(("rule", r["id"]))
+            if not value or owner is None:
+                continue
+            number = old["number"] if old else max((b["number"] for (kind, _), b in entries.items() if kind == "rule"), default=0) + 1
+            check = {k: value if v == f"${r['with']}" else v for k, v in r["check"].items()}
+            if old and old["check"] == check:
+                continue
+            self._change("rule", {"scope": "business", "number": number, "owner": owner["id"], "source": f"the owner's change {id}", "id": r["id"], "text": r["text"].replace(f"${r['with']}", str(value)), "check": check}, f"{id}|rule|{r['id']}", at)
 
     def decisions(self) -> int:
         """The owner's answers to what waits: those that came back with the question, and those we have to ask for."""

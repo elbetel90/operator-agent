@@ -15,8 +15,8 @@ OPERATIONS = ("directory.list", "mail.send", "mail.find", "calendar.free", "cale
 MAY = ("approvals.status", "posts.send", "posts.find")  # a world may lack these, and nothing waits for them
 LOCAL_OK = {"directory.list", "mail.find", "calendar.find", "orders.find", "orders.status", "approvals.put", "people.find", "people.report", "people.notice"}
 KEYS = {"tool", "args", "id", "list", "fields", "values", "where", "refused", "repeat_safe", "only", "said", "next", "refused_when",
-        "before", "kinds", "join", "take", "times", "per", "rank", "reasons", "decided", "most", "every", "harmless", "instead", "asks", "limit"}
-SMALL = {"tool", "args", "when", "each", "values", "refused", "refused_when", "most"}  # what a call in `before` may have
+        "before", "kinds", "join", "take", "times", "per", "rank", "reasons", "decided", "most", "every", "harmless", "instead", "asks", "limit", "once", "skip"}
+SMALL = {"tool", "args", "when", "each", "values", "refused", "refused_when", "most", "once"}  # what a call in `before` may have
 FOUND = {"tool", "args", "list", "where", "value", "take"}
 SENDS = {"mail": ("mail.send",), "calendar": ("calendar.send",), "orders": ("orders.send",), "people": ("people.question", "people.report", "people.notice", "people.pilot_order"), "posts": ("posts.send",)}
 NEEDS = {"reply": {"address", "text"}, "owner_says": {"text"}, "owner_decision": {"decision"}, "people_answer": {"text"}, "order_update": {"order", "state"}, "owner_sets": {"text"}, "ignore": set()}

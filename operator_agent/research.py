@@ -30,8 +30,23 @@ def decision(db: sqlite3.Connection, company: str | None) -> dict[str, Any] | No
     return json.loads(found[0]["content"]) if found else None
 
 
+def _own_signs(db: sqlite3.Connection, args: dict[str, Any]) -> dict[str, Any]:
+    """The signs of the product they chose. A sign may carry its product's id in front; one of another product says nothing here."""
+    ids = sorted((p["id"] for p in store.entries(db, "product")), key=len, reverse=True)
+
+    def own(signs: list[str]) -> list[str]:
+        out = []
+        for s in signs:
+            of = next((i for i in ids if re.match(rf"{re.escape(i)}\s*[:/.|]\s*\S", s)), None)
+            if of in (None, args["product"]):
+                out.append(s if of is None else re.sub(r"^\s*[:/.|]\s*", "", s[len(of):]).strip())
+        return list(dict.fromkeys(out))
+    return {**args, "signs_met": own(args["signs_met"]), "signs_unknown": own(args["signs_unknown"])}
+
+
 def problem(db: sqlite3.Connection, args: dict[str, Any], company: str | None) -> str | None:
     """Why this decision cannot stand. The agent reads it and gets another turn."""
+    args = _own_signs(db, args)
     card, product = _card(db, company), store.get(db, "product", args["product"])
     if card is None:
         return "this company is not in the market directory"
@@ -56,6 +71,7 @@ def problem(db: sqlite3.Connection, args: dict[str, Any], company: str | None) -
 
 def qualify(db: sqlite3.Connection, args: dict[str, Any], company: str | None, source: str, at: str) -> str | None:
     """Record the decision. A fit starts outreach to one person; a company that does not fit is closed with its reason."""
+    args = _own_signs(db, args)
     if wrong := problem(db, args, company):
         return wrong
     old = memory.current(db, "prospect", ("qualification",), (company,))
@@ -80,6 +96,7 @@ def qualify(db: sqlite3.Connection, args: dict[str, Any], company: str | None, s
     done = db.execute("INSERT INTO pipeline (person, company, product, stage, next_step, updated_at) VALUES (?,?,?,'qualified','first_message',?) ON CONFLICT (person) DO UPDATE "
                       "SET stage = 'qualified', product = excluded.product, next_step = excluded.next_step, updated_at = excluded.updated_at WHERE stage IN ('found', 'unfit')",
                       (contact, company, args["product"], at))
+    db.execute("UPDATE pipeline SET product = ? WHERE company = ? AND product IS NULL", (args["product"], company))  # who wrote to us before this decision
     if done.rowcount:  # somebody we already talk to needs no first message
         events.ingest(db, {"type": "qualified", "prospect": contact, "key": f"qualified|{contact}"}, at)
     return None

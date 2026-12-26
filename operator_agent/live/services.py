@@ -102,8 +102,11 @@ class Door:
             for i, row in enumerate(rows, 1):
                 if any(v is None for v in row.values()):  # an amount whose use is not known is no quote
                     continue
+                full = minor({**values, **row, "key": f"{values['key']}|{n}.{i}"})
+                if b.get("once"):  # the same words are the same call, whichever message or state brings them
+                    full["key"] = f"once|{b['tool']}|" + digest(fill({k: v for k, v in b["args"].items() if v != "$key"}, translate(b, full)))
                 try:
-                    self.call(b, minor({**values, **row, "key": f"{values['key']}|{n}.{i}"}))
+                    self.call(b, full)
                 except Taken as e:
                     logger.error("refused: %s", e)
                     with self.database.write() as db:
@@ -288,20 +291,28 @@ class Board:
         self.door.before(op, {**body, **about, "key": f"{self.place}|{id}"})
         if op.get("per") == "company":
             id, body = self._furthest(op, body)
-        if any(body.get(f) not in allowed for f, allowed in op.get("only", {}).items()):
+        if any(body.get(f) not in allowed for f, allowed in op.get("only", {}).items()) or any(body.get(f) in out for f, out in op.get("skip", {}).items()):
             return
         op = op.get("kinds", {}).get(body.get("kind"), op)
-        digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+        same = {**{k: body.get(k) for k in ("company", "reason")}, "stage": translate(op, body)["stage"]} if op.get("per") else body  # a board with one line a company shows no more than this
+        state = hashlib.sha256(json.dumps(same, sort_keys=True).encode()).hexdigest()
         with self.door.database.write() as db:
             old = db.execute("SELECT * FROM puts WHERE place = ? AND id = ?", (self.place, id)).fetchone()
-            if op.get("per") and old and old["digest"] == digest and old["done"]:
+            if op.get("per") and old and old["digest"] == state and old["done"]:
                 return  # another person of the company changed, and the company as a whole did not
-            n = 1 if old is None else old["n"] + (old["digest"] != digest or old["done"])
-            db.execute("INSERT INTO puts (place, id, n, digest, done) VALUES (?,?,?,?,0) ON CONFLICT (place, id) DO UPDATE SET n = excluded.n, digest = excluded.digest, done = 0", (self.place, id, n, digest))
+            n = 1 if old is None else old["n"] + (old["digest"] != state or old["done"])
+            db.execute("INSERT INTO puts (place, id, n, digest, done) VALUES (?,?,?,?,0) ON CONFLICT (place, id) DO UPDATE SET n = excluded.n, digest = excluded.digest, done = 0", (self.place, id, n, state))
         address = self.door.address(body.get("person"))
         try:
             values = minor({"amount": 0, **body, **about, "id": id, "key": f"{self.place}|{id}|{n}", "address": address})
-            values["text"] = body.get("text") or body.get("why") or f"{str(body.get('kind') or '').replace('_', ' ').capitalize()} for {body.get('person') or body.get('company')}."  # an order has no text of its own
+            values["text"] = "\n\n".join(dict.fromkeys(x for x in (body.get("why"), body.get("text")) if x)) or f"{str(body.get('kind') or '').replace('_', ' ').capitalize()} for {body.get('person') or body.get('company')}."  # an order has no text of its own
+            values["regarding"] = values.get("their_company") or (self.door.ref("company", body["company"]) if body.get("company") else None) or body.get("subject")
+            asked = digest(fill({k: v for k, v in op["args"].items() if v != "$key"}, translate(op, values))) if op.get("once") else None
+            if asked and (theirs := self.door.ref("asked", asked)):  # the same question is with them already: their answer to it counts for this one too
+                with self.door.database.write() as db:
+                    db.execute("UPDATE puts SET done = 1 WHERE place = ? AND id = ?", (self.place, id))
+                    db.execute("INSERT INTO refs (place, ours, theirs) VALUES (?,?,?) ON CONFLICT (place, ours) DO UPDATE SET theirs = excluded.theirs", (self.place, id, theirs))
+                return
             if values.get("reason") is None and (said := op.get("reasons", {}).get(translate(op, body).get("stage"))):
                 values["reason"] = said
             answer = self.door.call(op, values)
@@ -315,7 +326,8 @@ class Board:
             if (verdict := op.get("decided")) and (choice := verdict["values"].get(pick(answer, verdict["path"]))):  # some questions are answered at once
                 db.execute("INSERT OR REPLACE INTO state (name, body) VALUES (?,?)", (f"decided|{id}", json.dumps(choice)))
             if theirs := pick(answer, op.get("id")):
-                db.execute("INSERT INTO refs (place, ours, theirs) VALUES (?,?,?) ON CONFLICT (place, ours) DO UPDATE SET theirs = excluded.theirs", (self.place, id, str(theirs)))
+                for place, ours in [(self.place, id)] + ([("asked", asked)] if asked else []):
+                    db.execute("INSERT INTO refs (place, ours, theirs) VALUES (?,?,?) ON CONFLICT (place, ours) DO UPDATE SET theirs = excluded.theirs", (place, ours, str(theirs)))
 
 
     def _furthest(self, op: dict[str, Any], body: dict[str, Any]) -> tuple[str, dict[str, Any]]:
