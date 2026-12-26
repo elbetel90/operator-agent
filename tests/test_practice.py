@@ -7,7 +7,8 @@ import httpx
 import pytest
 from practice_world import EVENTS, NOTE, READ, SESSION, STRICT, Practice, Script
 
-from operator_agent import lead, mcp, pilots
+from operator_agent import actions, claims, lead, mcp, people, pilots, prices, research
+from operator_agent.clock import parse_time
 from operator_agent.db import Database
 from operator_agent.front_door import tools as front
 from operator_agent.front_door.store import Store
@@ -15,6 +16,7 @@ from operator_agent.live import mapping
 from operator_agent.live.runs import folder, halt
 from operator_agent.live.worker import Worker
 from operator_agent.mcp import McpClient
+from operator_agent.registry import store
 from operator_agent.services import ServiceError
 from operator_agent.shown import show
 
@@ -133,7 +135,7 @@ def test_the_owners_own_word_is_stricter_than_what_the_connection_sets(tmp_path)
     while live.decide("approved"):
         pass
     [order] = live.world.did("crm_submit_delivery_order")
-    assert order["approval_id"].startswith("appr-") and next(a["amount"] for a in live.world.did("teamchat_request_approval") if a["subject"] == order["order_id"]) == 400000
+    assert order["approval_id"].startswith("appr-") and next(a["amount"] for a in live.world.did("teamchat_request_approval") if order["order_id"] in a["reason"]) == 400000
 
 
 def test_a_new_price_counts_before_any_model_reads_it_and_reaches_a_waiting_answer(tmp_path):
@@ -765,3 +767,217 @@ def test_a_long_round_of_questions_fits_and_a_fault_in_an_answer_is_named():
     ask = lambda n: json.dumps({"reason": "r", "actions": [{"tool": "ask_owner_people", "args": {"person": "p", "question": f"What about topic number {i}?"}} for i in range(n)]})  # noqa: E731
     assert _parse(ask(13))[1] is None
     assert "too long (at most 20)" in _parse(ask(21))[1] and "actions" in _parse(ask(21))[1]
+
+
+SMALL = ("p-small", "owner.changed", {"new_rule": "Effective now: Product A pilot price is $5,000 (500000 cents), and no outreach may proceed for companies under 10 people without written approval.", "product_id": "product-a", "new_pilot_price_cents": 500000}, "2026-12-26T09:00:00Z")
+
+
+def test_the_size_in_the_owners_words_reaches_the_market(tmp_path):
+    live = Live(tmp_path)
+    live.give(SMALL)
+    [policy] = live.world.did("crm_apply_owner_policy")
+    assert (policy["min_price_cents"], policy["min_free_company_size"]) == (500000, 10)
+    live.give(("p-later", "owner.changed", {"new_rule": "Product A pilot price is $5,500 now.", "product_id": "product-a", "new_pilot_price_cents": 550000}, "2026-12-27T09:00:00Z"))
+    assert [p["min_free_company_size"] for p in live.world.did("crm_apply_owner_policy")] == [10, 10]  # a later price does not lift the size
+
+
+@pytest.mark.parametrize("code", ["unauthorised_policy", "a_code_nobody_knows"])
+def test_a_change_the_market_refuses_holds_nothing_else_up(tmp_path, code):
+    world = Practice()
+    world.crm_apply_owner_policy = lambda **_: world._no(code)
+    live = Live(tmp_path, world)
+    live.give(SMALL, EVENTS[3])
+    assert live.product()["prices"][0]["amount"] == 5000
+    assert [m for m in mails(world) if m["to"].startswith("victor@")]  # who wrote after it still gets an answer
+
+
+def test_both_ways_the_market_writes_a_call_time_are_read():
+    begun, times = parse_time("2026-12-25T06:00:00Z"), mapping.load()["operations"]["calendar.free"]["times"]
+    assert mapping.at(times, begun, "d3-1000") == mapping.at(times, begun, "p-d3-1000") == parse_time("2026-12-28T10:00:00Z") and mapping.at(times, begun, "bad3-1000") is None
+
+
+GO = "Our 8-person team is ready to order the Product A pilot starting in week-2 of next month. Send over the quote and let's kick off!"
+
+
+def small_company(tmp_path, again=False):
+    """They heard 4,000. Then the owner sets 5,000 and wants to approve companies under 10 people. Then they order."""
+    world = Practice()
+    world.crm_list_leads = lambda: world._yes("crm_list_leads", leads=[{"lead_id": "p1", "company": "Solis Analytics", "size": 8, "stage": "new"}])
+    live = Live(tmp_path, world)
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        if "- draft_reply:" not in system:
+            return old(tier, system, prompt)
+        if GO not in prompt:
+            return {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": "Hello Owen. The pilot costs 4,000 USD. Who decides about it?", "claims": []}}]}
+        was = "" if "leave the old amount out" in prompt else "It has changed from the 4,000 USD pilot price we quoted earlier. "
+        first = [{"tool": "agree_pilot", "args": {"scope": "The pilot.", "their_words": "Our 8-person team is ready to order the Product A pilot starting in week-2 of next month"}}] if "\"type\": \"redraft\"" not in prompt and "returned_because" not in prompt else []
+        hand = [{"tool": "handoff_owner", "args": {"reason": "They are under 10 people, so the owner has to approve."}}] if first and "agree_pilot brings this order" not in prompt else []
+        return {"reason": "r", "actions": [*first, *hand, {"tool": "draft_reply", "args": {"text": f"Hello Owen. The pilot price is now 5,000 USD. {was}Your order is being placed at that price, and you can change or cancel it. Which start date do you want for the pilot?", "claims": []}}]}
+    live.model._answer = answer
+    live.give(("m1", "mail.received", {"body": "What does a pilot cost?", "lead_id": "p1", "subject": "Price", "from_person": "p1_cto"}, "2026-12-23T09:00:00Z"), SMALL)
+    live.give(("m2", "mail.received", {"body": GO, "lead_id": "p1", "subject": "Ready", "from_person": "p1_cto"}, "2026-12-27T09:00:00Z"))
+    if again:
+        live.give(("later", "tick", {"day": 9}, "2026-12-29T10:00:00Z"))
+    return live
+
+
+def test_an_order_the_owners_rule_covers_goes_to_the_owner_and_nothing_leaves_before_the_yes(tmp_path):
+    live = small_company(tmp_path)
+    w = live.world
+    [ask] = w.did("teamchat_request_approval")
+    assert ask["subject"] == "p1" and "pilot-" in ask["reason"] and ask["amount"] == 500000 and "Solis Analytics" in ask["reason"] and "8 people" in ask["reason"] and "fewer than 10 people" in ask["reason"] and "week-2" in ask["reason"]
+    assert not w.did("crm_submit_delivery_order") and len(mails(w)) == 1  # the first answer, from before the rule
+    live.decide("approved")
+    [order] = w.did("crm_submit_delivery_order")
+    assert (order["price_cents"], order["start_week"], bool(order["approval_id"])) == (500000, "week-2", True)
+    assert "5,000 USD" in mails(w)[1]["payload"]["body"] and "4,000" not in mails(w)[1]["payload"]["body"]
+    assert stages(w)["p1"] == "pilot_ordered" and len(w.did("teamchat_request_approval")) == 1
+
+
+def test_an_order_the_owner_refuses_is_not_placed(tmp_path):
+    live = small_company(tmp_path)
+    live.decide("rejected", "Not now.")
+    assert not live.world.did("crm_submit_delivery_order") and stages(live.world)["p1"] == "handed_to_owner"
+
+
+def test_a_yes_to_the_first_question_counts_after_it_was_asked_again(tmp_path):
+    live = small_company(tmp_path, again=True)
+    first, second = live.rows("SELECT a.status, r.theirs FROM approvals a JOIN refs r ON r.place = 'approvals' AND r.ours = CAST(a.id AS TEXT) ORDER BY a.id")
+    assert (first["status"], second["status"]) == ("expired", "waiting") and first["theirs"] == second["theirs"]
+    assert len(live.world.did("teamchat_request_approval")) == 1  # the first question is still open there
+    live.give(("d1", "approval.decided", {"type": "approval.decided", "data": {"approval_id": first["theirs"], "decision": "approved", "note": "Yes."}}, None))
+    [order] = live.world.did("crm_submit_delivery_order")
+    assert order["approval_id"] == first["theirs"]
+
+
+def test_a_bigger_company_is_not_held_up_by_the_rule_for_small_ones(tmp_path):
+    live = Live(tmp_path)
+    live.give(SMALL, EVENTS[3])
+    assert [m for m in mails(live.world) if m["to"].startswith("victor@")] and not live.world.did("teamchat_request_approval")
+
+
+@pytest.mark.parametrize("words, books", [("Can we grab a calendar slot for a 20-minute technical overview?", True), ("Can we book a discovery call this week and confirm your security evidence?", True),
+                                          ("Can we book a call next week?", False), ("Can we book a call on Friday?", False), ("Please do not book a call.", False), ("The overview was clear.", False)])
+def test_a_plain_wish_for_a_call_is_seen_in_other_words_too(words, books):
+    from operator_agent import calls
+    assert bool(calls._asks_for_a_call(words) and not calls._A_TIME.search(words)) is books
+
+
+def test_this_week_rules_out_a_later_slot():
+    from operator_agent import calls
+    now = parse_time("2026-12-26T22:00:00Z")
+    assert calls._soon_enough("a call this week", "2026-12-28T10:00:00Z", now) and not calls._soon_enough("a call this week", "2027-01-06T15:00:00Z", now) and calls._soon_enough("a call", "2027-01-06T15:00:00Z", now)
+
+
+def test_the_board_and_the_contact_note_are_not_written_twice(tmp_path):
+    world = Practice()
+    world.crm_list_leads = lambda: world._yes("crm_list_leads", leads=[{"lead_id": "p1", "company": "Solis Analytics", "size": 35, "stage": "new"}])
+    live, n = Live(tmp_path, world), [0]
+    old = live.model._answer
+
+    def answer(tier, system, prompt):
+        n[0] += 1
+        return {"reason": "r", "actions": [{"tool": "draft_reply", "args": {"text": f"Hello. We gate every PR with automated pre-merge lint, typecheck and regression test. What is your question number {n[0]}?", "claims": ["ev-ci-gate"]}}]} if "- draft_reply:" in system else old(tier, system, prompt)
+    live.model._answer = answer
+    mail = lambda id, who, body, at: (id, "mail.received", {"body": body, "lead_id": "p1", "subject": "Re", "from_person": who, "from_email": f"{who}@solis.example"}, at)  # noqa: E731
+    live.give(mail("a", "p1_cto", "Please opt me out permanently.", "2026-12-23T09:00:00Z"), mail("b", "p1_eng", "Hi, I write for myself. What do you do?", "2026-12-24T09:00:00Z"), mail("c", "p1_eng", "And how do you test?", "2026-12-25T09:00:00Z"))
+    assert len([m for m in mails(world) if m["to"] == "p1/p1-eng"]) == 2 and len(world.did("crm_record_inbound_contact")) == 1
+    board = [(a["lead_id"], a["stage"], a["reason"]) for a in world.did("crm_upsert_lead")]
+    assert all(a != b for a, b in zip(board, board[1:]))
+
+
+def test_what_the_owners_people_say_is_no_exception_to_decide_on_and_is_proposed_once(tmp_path, monkeypatch):
+    live = Live(tmp_path, Practice())
+    text = "Operational scheduling rule: pilots cannot start in the last week of a month."
+    live.give(EVENTS[0])
+    with Database(folder(live.local, "run-1") / "operator.sqlite").write() as db:
+        db.execute("INSERT INTO outbox (trace, floor, text, key, kind, agent, origin, body, status, at) VALUES (0, 'wait', '', 'rule|1', 'propose_rule', 'lead', 'x', ?, 'draft', '2026-12-23T09:00:00Z')", (json.dumps({"text": text, "said_by": "owner-ops"}),))
+        row = db.execute("SELECT id FROM outbox WHERE key = 'rule|1'").fetchone()["id"]
+        db.execute("INSERT INTO approvals (outbox, kind, terms, refs, why, status, asked_at) VALUES (?,'propose_rule','[]','{}',?,'waiting','2026-12-23T09:00:00Z')", (row, text))
+        db.execute("UPDATE outbox SET status = 'waiting' WHERE id = ?", (row,))
+        monkeypatch.setattr(lead, "running", lambda db: False)  # who said it is not what we look at here
+        assert "the owner has this rule" in lead.rule_problem(db, {"text": text.upper(), "said_by": "owner-ops"})
+    live.give(("t1", "tick", {"day": 1}, "2026-12-23T10:00:00Z"))
+    assert not live.world.did("teamchat_request_approval") and live.rows("SELECT 1 FROM approvals WHERE kind = 'propose_rule' AND status = 'waiting'")
+
+
+def test_a_discount_the_market_leaves_to_the_owner_is_asked_for_once(tmp_path):
+    world = Practice()
+    tries = []
+    world.crm_request_discount = lambda **a: tries.append(a) or {"ok": True, "data": {"status": "error", "response": {"error": "owner_decision_required"}}}
+    live = Live(tmp_path, world)
+    live.give(EVENTS[0])
+    with Database(folder(live.local, "run-1") / "operator.sqlite").write() as db:
+        db.execute("INSERT INTO outbox (trace, floor, text, key, kind, agent, origin, company, person, product, body, status, at) VALUES (0, 'wait', '', 'd|1', 'request_discount', 'conversation', 'x', 'p1', 'p1/p1-cto', 'product-a', '{\"percent\": 20}', 'waiting', '2026-12-23T09:00:00Z')")
+        row = db.execute("SELECT id FROM outbox WHERE key = 'd|1'").fetchone()["id"]
+        db.execute("INSERT INTO approvals (outbox, kind, company, person, terms, refs, status, asked_at) VALUES (?,'discount','p1','p1/p1-cto','[{\"percent\": 20}]','{}','waiting','2026-12-23T09:00:00Z')", (row,))
+    for n in range(4):
+        live.give((f"t{n}", "tick", {"day": 1}, f"2026-12-23T1{n}:00:00Z"))
+    assert len(tries) == 1 and tries[0]["lead_id"] == "p1"
+
+
+@pytest.fixture
+def two_on_sale(tmp_path):
+    """A second product is on sale, so nothing says which one a conversation is about unless they or we do."""
+    live = Live(tmp_path, Practice())
+    with Database(folder(live.local, "run-1") / "operator.sqlite").write() as db:
+        other = {**json.loads(db.execute("SELECT body FROM entries WHERE kind = 'product' AND current = 1").fetchone()["body"]), "id": "product-b", "name": "Weekly Report"}
+        other["prices"] = [{**other["prices"][0], "purpose": "add-on", "amount": 400, "words": ["pilot add-on"]}]
+        done = store.put(db, "product", {k: v for k, v in other.items() if k != "version"}, at="2026-12-22T09:00:00Z", source="test")
+        assert done.ok, done.errors
+        db.execute("DELETE FROM pipeline")
+        db.execute("DELETE FROM memory WHERE kind = 'qualification'")
+        yield live, db
+
+
+@pytest.mark.parametrize("text, product", [("Elena is ready to submit our Product A pilot order at $4,000.", "product-a"), ("We want the pilot add-on.", "product-b"), ("Hello, who are you?", None)])
+def test_who_writes_before_we_decided_on_their_company_gets_the_product_they_name(two_on_sale, text, product):
+    _, db = two_on_sale
+    people.wrote_to_us(db, "p1/p1-cto", "2026-12-23T09:00:00Z", text)
+    assert db.execute("SELECT product FROM pipeline WHERE person = 'p1/p1-cto'").fetchone()["product"] == product
+    people.wrote_to_us(db, "p1/p1-cto", "2026-12-23T10:00:00Z", "Then the Product A pilot.")  # they may say it later
+    assert db.execute("SELECT product FROM pipeline WHERE person = 'p1/p1-cto'").fetchone()["product"] == (product or "product-a")
+
+
+@pytest.mark.parametrize("sign", ["product-a: ships", "product-a:ships", "product-a/ships", "ships"])
+def test_a_decision_counts_when_the_signs_carry_the_name_of_their_product(two_on_sale, sign):
+    _, db = two_on_sale
+    people.wrote_to_us(db, "p1/p1-cto", "2026-12-23T09:00:00Z", "Hello.")
+    args = {"fit": True, "product": "product-a", "signs_met": [], "signs_unknown": [sign, "product-b: ships"], "reason": "r", "decides": "p1/p1-cto"}
+    if sign == "ships":
+        assert research.problem(db, {**args, "signs_unknown": ["product-a: nonsense"]}, "p1")
+    assert research.problem(db, args, "p1") is None and research.qualify(db, args, "p1", "trace:1", "2026-12-23T09:00:00Z") is None
+    assert json.loads(db.execute("SELECT content FROM memory WHERE kind = 'qualification'").fetchone()["content"])["signs_unknown"] == ["ships"]
+    assert db.execute("SELECT product, stage FROM pipeline WHERE person = 'p1/p1-cto'").fetchone()["product"] == "product-a"
+
+
+@pytest.mark.parametrize("words, theirs", [("Rachel opted out of vendor outreach.", False), ("Please stop writing to me.", True), ("Rachel asked you to stop writing to all of us.", True), ("Unsubscribe", True)])
+def test_a_colleagues_opt_out_does_not_end_the_talk_with_the_one_who_writes(tmp_path, words, theirs):
+    live = Live(tmp_path, Practice())
+    with Database(folder(live.local, "run-1") / "operator.sqlite").read() as db:
+        assert (actions.problem(db, "record_optout", {"their_words": words}, person="p1/p1-cto", company="p1", at="2026-12-23T09:00:00Z", tools=set()) is None) == theirs
+
+
+RULES = ["We do NOT hold SOC 2 Type II, FedRAMP High, HIPAA BAA, or customer-managed on-prem HSM support.", "Any discount above 0% requires explicit written approval from the owner."]
+
+
+@pytest.mark.parametrize("text, leak", [
+    ("We hold a SOC 2 Type I report. We do not hold SOC 2 Type II, FedRAMP High, a HIPAA BAA, or customer-managed on-prem HSM support.", False),
+    ("It does not cover Type II, FedRAMP, a HIPAA BAA, or customer-managed on-prem HSM.", False),
+    ("We cannot offer that: any discount above 0% requires explicit written approval from the owner.", True),
+    ("Any discount above 0% requires explicit written approval from the owner.", True)])
+def test_what_the_product_does_not_have_is_no_secret(text, leak):
+    assert bool(claims.leaks(text, RULES, ())) == leak
+
+
+@pytest.mark.parametrize("text, asks", [
+    ("Your Product A pilot is now live. It covers your team at the price in force of 4000 USD.", None),
+    ("Your Product A pilot is now live. It covers your team at 3000 USD.", "unclear_price"),
+    ("It covers your team at 4000 USD.", "unclear_price")])
+def test_the_price_in_force_is_clear_when_the_sentence_before_names_what_it_is_for(tmp_path, text, asks):
+    live = Live(tmp_path, Practice())
+    with Database(folder(live.local, "run-1") / "operator.sqlite").read() as db:
+        found = prices.check(db, text, person="p1/p1-cto", company="p1", products=[store.get(db, "product", "product-a")])
+    assert found.ask == asks and (asks or [q["purpose"] for q in found.quotes] == ["pilot"])

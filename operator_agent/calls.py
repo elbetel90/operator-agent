@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from . import memory, policy, research
@@ -68,12 +68,20 @@ def _names_slot(text: str, t: datetime) -> bool:
     return bool(re.search(day, text, re.I) and re.search(hour, text, re.I))
 
 
-_WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|have an?|jump on|ready for)\b[^.?!]*\b(?:call|meeting|demo)\b", re.I)
+_WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|have an?|jump on|hop on|get on|ready for|grab|reserve|find|pick)\b[^.?!]*\b(?:calls?|meeting|demo|slot|overview|session|chat|walk-?through)\b", re.I)
 _NO = re.compile(r"\b(?:not|no|never|don't|cannot|can't|won't|if|unless|before)\b|\?", re.I)
 
 
 _POLITE = re.compile(r"\b(?:can|could|shall|may) (?:we|you|I)\b", re.I)
-_A_TIME = re.compile(r"\d(?::\d\d|\s?(?:am|pm)\b)|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:today|tomorrow|tonight|next|this) ?(?:morning|afternoon|evening|week)?\b|\d{4}-\d\d-\d\d", re.I)
+_A_TIME = re.compile(r"\d(?::\d\d|\s?(?:am|pm)\b)|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:today|tomorrow|tonight)\b|\b(?:this|next) (?:morning|afternoon|evening|month)\b|\bnext week\b|\d{4}-\d\d-\d\d", re.I)
+
+
+_THIS_WEEK = re.compile(r"\bthis week\b", re.I)
+
+
+def _soon_enough(words: str, slot: str, now: datetime) -> bool:
+    """"This week" is no time, and still rules out a slot that comes later."""
+    return not _THIS_WEEK.search(words) or parse_time(slot) <= now + timedelta(days=7)
 
 
 def _asks_for_a_call(words: str) -> bool:
@@ -87,7 +95,7 @@ def owed(db: sqlite3.Connection, person: str | None, company: str | None, now: d
         return None
     said_now = [s for t in unanswered(db, person) for s in re.split(r"(?<=[.!?])\s+|\n+", t)]
     open_ = free(db, now)
-    return open_[0] if open_ and any(_asks_for_a_call(s) and not _A_TIME.search(s) for s in said_now) else None
+    return open_[0] if open_ and any(_asks_for_a_call(s) and not _A_TIME.search(s) and _soon_enough(s, open_[0], now) for s in said_now) else None
 
 
 def first_words(db: sqlite3.Connection, name: str) -> bool:

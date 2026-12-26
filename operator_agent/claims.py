@@ -284,6 +284,18 @@ def passed_on(text: str, owner: dict[str, Any] | None) -> list[str]:
     return [s for s in sentences(text) if (said.search(s) or there.search(s)) and not offer.search(s)]
 
 
+_LIMIT = re.compile(r"\b(?:we|it|this|that|our [\w ]{1,40}?|the [\w ]{1,40}?) (?:currently )?(?:(?:do|does|can)(?:es)? not|don't|doesn't|cannot|can't) (?:currently )?(?:hold|have|offer|support|cover|include|provide)\b", re.I)
+_OF_OURS = re.compile(r"\b(?:owner|approv\w*|rules?|instruct\w*|discounts?|prices?|pricing|polic\w+|prospects?|leads?|per ?cent|agents?|internal)\b|%", re.I)
+
+
+def _said_openly(text: str) -> str:
+    """The text without the plain limits of the product. What we do not have is for everybody to know, whichever rule says it too."""
+    for s in sentences(text):
+        if _LIMIT.search(s.replace("\u2019", "'")) and not _OF_OURS.search(s):
+            text = text.replace(s, "\n", 1)
+    return text
+
+
 def leaks(text: str, private: list[str], tools: Iterable[str], run: int = 7) -> str | None:
     """Words of ours that are not for a prospect: a tool's name, or a run of words from our instructions or rules."""
     tool = next((t for t in tools if "_" in t and re.search(rf"\b{t}\b", text)), None)
@@ -291,7 +303,7 @@ def leaks(text: str, private: list[str], tools: Iterable[str], run: int = 7) -> 
         return tool
     ours = [re.findall(r"[a-z0-9']+", p.lower()) for p in private]
     runs = {tuple(w[i:i + run]) for w in ours for i in range(len(w) - run + 1)}
-    said = re.findall(r"[a-z0-9']+", text.lower())
+    said = re.findall(r"[a-z0-9']+", _said_openly(text).lower())
     return next((" ".join(said[i:i + run]) for i in range(len(said) - run + 1) if tuple(said[i:i + run]) in runs), None)
 
 

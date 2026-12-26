@@ -163,6 +163,8 @@ def rule_problem(db: sqlite3.Connection, args: dict[str, Any]) -> str | None:
         return f"{args['said_by']} has told us nothing: a rule comes from an answer of the owner's people"
     if any(_plain(r["text"]) == _plain(args["text"]) for r in store.entries(db, "rule")):
         return "that is a rule already"
+    if any(_plain(json.loads(r["body"]).get("text") or "") == _plain(args["text"]) for r in db.execute("SELECT body FROM outbox WHERE kind = 'propose_rule'")):
+        return "the owner has this rule to decide on, or has decided on it"
     return "; ".join(store.faults(db, "rule", rule_entry(db, args, "check"))) or None
 
 

@@ -13,6 +13,8 @@
 #   fields: {ours: path}   what to read from each row or answer     values: {field: {from: to}}   translate values
 #   take: {field: pattern}   keep only the first group of it        most: {their_field: length}   cut a longer text
 #   where: {path: $key}    which row is meant (find)                refused: [codes]   answers that mean a clear no
+#   once: true             made once for the same words, whichever message brings them (in before), or asked once for the same question (approvals.put)
+#   skip: {field: [values]}  records that are not shown there     $regarding: their id of the company, or our own subject when there is none
 #   repeat_safe: true      they treat the same key as one call      only: {field: [values]}   records worth showing
 #   refused_when: {path: value}  a normal answer that means no       said: path   an answer that comes back at once
 #   next: path             where the answer holds $cursor for the next page (directory.list)
@@ -35,7 +37,7 @@ answers:            # how the market says that something went wrong
   state: data.status
   fine: [ok]
   code: data.response.error   # which problem it was
-  refused: [invalid_stage_transition, persona_unknown, invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation, price_below_policy]
+  refused: [invalid_stage_transition, persona_unknown, invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation, price_below_policy, unauthorised_policy, lead_opted_out]
 
 clock: local        # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
 
@@ -98,7 +100,7 @@ operations:
     id: [data.message_id, data.content_id, data.id, data.response.message_id]
     before:
       - {tool: crm_create_quote, each: quotes, args: {lead_id: $their_company, product_id: $product, price_cents: $amount_minor, discount_pct: 0, approval_id: "", idempotency_key: $key}}
-      - {tool: crm_record_inbound_contact, when: {colleague_out: [true], kind: [reply]}, args: {lead_id: $their_company, person_id: $their_person, note: "This person wrote to us first. A colleague has opted out, so we answer only this person.", idempotency_key: $key}}
+      - {tool: crm_record_inbound_contact, when: {colleague_out: [true], kind: [reply]}, args: {lead_id: $their_company, person_id: $their_person, note: "This person wrote to us first. A colleague has opted out, so we answer only this person.", idempotency_key: $key}, once: true}
     asks:           # people here answer no mail; they answer a question put to them with this
       tool: ask_person
       args: {persona_id: $their_person, question: $question}
@@ -116,7 +118,7 @@ operations:
     args: {owner: owner}
     list: data.response.slots
     fields: {slot: .}
-    times: {pattern: '-d(?P<day>\d+)-(?P<hour>\d\d)(?P<minute>\d\d)$', first_day: 0}
+    times: {pattern: '(?:^|-)d(?P<day>\d+)-(?P<hour>\d\d)(?P<minute>\d\d)$', first_day: 0}
   calendar.send:
     tool: calendar_book_call
     args: {lead_id: $their_company, slot: $their_slot, attendees: $their_person, idempotency_key: $key}
@@ -157,8 +159,10 @@ operations:
       - {tool: crm_record_opt_out, when: {stage: [opted_out]}, args: {person_id: $their_person, reason: They asked us not to write to them again., idempotency_key: $key}}
   approvals.put:
     tool: teamchat_request_approval
-    args: {channel: $found.owner_channel, subject: $subject, amount: $amount_minor, reason: $text, idempotency_key: $key}
+    args: {channel: $found.owner_channel, subject: $regarding, amount: $amount_minor, reason: $text, idempotency_key: $key}   # a yes only counts when the subject is their id of the company and nothing else
     only: {status: [waiting]}
+    skip: {kind: [propose_rule]}   # this channel is for exceptions; what the owner's people tell us stays in our own queue
+    once: true
     id: [data.response.approval_id, data.response.approval.id, data.response.id]
     most: {reason: 2000}
     kinds:
@@ -166,6 +170,7 @@ operations:
         tool: crm_request_discount
         args: {lead_id: $their_company, product_id: $product, discount_pct: $percent, reason: They asked for a lower price., idempotency_key: $key}
         id: [data.response.approval_id]
+        refused: [owner_decision_required]   # they have the question; asking again changes nothing
         decided: {path: data.response.status, values: {approved: approve, rejected: refuse}}
   approvals.status:
     tool: teamchat_get_approval
@@ -193,9 +198,15 @@ events:
   mail.received: {type: reply, fields: {text: body, subject: subject, their_person: from_person, their_company: lead_id}}
   owner.changed:
     type: owner_sets
-    fields: {text: new_rule, product: product_id, amount_minor: new_pilot_price_cents, min_size: new_min_free_company_size}
+    fields: {text: new_rule, product: product_id, amount_minor: new_pilot_price_cents, min_size: [new_min_free_company_size, new_rule]}
+    take: {min_size: '(?is)^(?:.*?\b(?:under|below|(?:fewer|less|smaller) than) (?=\d+[- ](?:people|persons?|employees|staff)\b))?(\d+)(?:[- ](?:people|persons?|employees|staff)\b.*)?$'}  # the number, or the size their words name
     set: {purpose: pilot}
     otherwise: {min_size: 0}
+    rules:          # a rule our code holds to, made with a number of the event
+      - id: small-companies-wait
+        with: min_size
+        text: A message or an order for a company with fewer than $min_size people waits for the owner's written approval. Propose it as usual, because the code asks the owner. Do not hand the company over for this reason alone.
+        check: {kind: tiers, companies_below: $min_size, tiers: {first_message: wait, new_template: wait, send_from_template: wait, reply: wait, submit_order: wait}}
     then:
       - {tool: crm_apply_owner_policy, args: {min_price_cents: $amount_minor, min_free_company_size: $min_size, idempotency_key: $key}}
   inbox: {type: reply, known_only: true, fields: {text: [text, body, payload.body, payload.text], their_person: [from_person, person_id, from, author, sender]}, take: {their_person: "^(?:person:)?(.+)$"}}

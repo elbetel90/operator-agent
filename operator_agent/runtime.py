@@ -156,7 +156,7 @@ class Operator:
             self.outbox.stopped_for(db, person, text, source)
             self._by_code(db, seq, "opted_out", None, tell=True)
         else:
-            people.wrote_to_us(db, person, at)
+            people.wrote_to_us(db, person, at, text)
             if CANCEL_SWITCH not in self.guards_off:
                 self.outbox.cancel(db, person, "they_wrote", "they wrote to us first", kinds=("first_message", "follow_up"))
             if signals.asks_for_less(text):

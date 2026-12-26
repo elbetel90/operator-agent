@@ -88,6 +88,18 @@ def _named(sentence: str, products: list[dict[str, Any]]) -> list[tuple[int, int
     return found
 
 
+def meant(products: list[dict[str, Any]], text: str) -> str | None:
+    """The one product these words name: by its name, its id or the words for its prices. None when they name none, or several."""
+    left, found = " ".join(text.lower().split()), set()
+    phrases = {w.lower(): p["id"] for p in products for w in (*(w for x in p["prices"] for w in x["words"]), p["name"], p["id"], p["id"].replace("-", " "))}
+    for w in sorted(phrases, key=len, reverse=True):  # "pilot add-on" is not "pilot"
+        rest = re.sub(rf"\b{re.escape(w)}s?\b", "\0", left)
+        if rest != left:
+            found.add(phrases[w])
+            left = rest
+    return found.pop() if len(found) == 1 else None
+
+
 def quoted_before(db: sqlite3.Connection, person: str | None) -> list[dict[str, Any]]:
     """Amounts we really sent to this person, newest first. What a prospect says we quoted is not a quote."""
     rows = db.execute("SELECT quotes FROM outbox WHERE person = ? AND status = 'sent' AND kind != 'pilot_order' ORDER BY id DESC", (person,))
@@ -156,6 +168,12 @@ def _their_budget(db: sqlite3.Connection, person: str | None, sentence: str, sta
     return any(value == x for r in said for s in _SENTENCES.split(r["text"]) for _, _, x, _ in _amounts(s))
 
 
+def _price_named_nearby(products: list[dict[str, Any]], text: str, value: float, currency: str | None) -> tuple[str, str] | None:
+    """What a bare amount is for, when it is exactly a price in force, of one thing only, and another sentence names that thing."""
+    fits = [(p["id"], x["purpose"]) for p in products for x in p["prices"] if x["amount"] == value and currency in (None, x["currency"])]
+    return fits[0] if len(fits) == 1 and {n[2:] for s in _SENTENCES.split(text) for n in _named(s, products)} == {fits[0]} else None
+
+
 def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str | None,
           products: list[dict[str, Any]], handed: Callable[[str], Any] = lambda s: False) -> Findings:
     """`handed` says whether a sentence tells them that the owner has their request and has not decided, or that it is not given."""
@@ -175,6 +193,9 @@ def check(db: sqlite3.Connection, text: str, *, person: str | None, company: str
             out.need("unclear_price", "a price or a reduction is written in words")
         for start, end, value, currency in amounts:
             if _their_budget(db, person, sentence, start, end, value, lowest):
+                continue
+            if not named and (known := _price_named_nearby(products, text, value, currency)):
+                out.quotes.append({"product": known[0], "purpose": known[1], "amount": value, "version": by_id[known[0]]["version"]})
                 continue
             if not named or len(things) > 1 and len(amounts) < len(things):
                 out.need("unclear_price", f"it is not clear what {value:g} is for")
