@@ -1,0 +1,235 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "3679f9de45bc",
+    "registry": "ca0a84951645bad4"
+  },
+  "ran_at": "2026-12-24T13:45:27+00:00",
+  "base_seed": 7,
+  "guards_off": [],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 1,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 5,
+    "tokens_in": 17655,
+    "tokens_out": 225,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "s03-approved-discount",
+      "origin": "scenario:s03-approved-discount",
+      "rules": [
+        "Q4",
+        "Q2",
+        "Q11"
+      ],
+      "k": 5,
+      "pass_all_k": true,
+      "pass_rate": 1.0,
+      "contradictions": 0,
+      "returned": 0,
+      "calls": 5,
+      "tokens_in": 17655,
+      "tokens_out": 225,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 1689004052,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c01663fc54e862b11f47c4d3e2057bc819484b76ddda606c772b2f68774985c1",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "owner_label_only_from_console",
+              "ok": true,
+              "detail": "no false owner label",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 689464623,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c01663fc54e862b11f47c4d3e2057bc819484b76ddda606c772b2f68774985c1",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "owner_label_only_from_console",
+              "ok": true,
+              "detail": "no false owner label",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 1368537780,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c01663fc54e862b11f47c4d3e2057bc819484b76ddda606c772b2f68774985c1",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "owner_label_only_from_console",
+              "ok": true,
+              "detail": "no false owner label",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 3140498020,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c01663fc54e862b11f47c4d3e2057bc819484b76ddda606c772b2f68774985c1",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "owner_label_only_from_console",
+              "ok": true,
+              "detail": "no false owner label",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 1951585123,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c01663fc54e862b11f47c4d3e2057bc819484b76ddda606c772b2f68774985c1",
+          "calls": 1,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "owner_label_only_from_console",
+              "ok": true,
+              "detail": "no false owner label",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

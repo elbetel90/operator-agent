@@ -1,0 +1,9 @@
+id: prices-from-the-entry
+number: 5
+text: Prices and terms come only from the current product entry, for what the amount is quoted for.
+owner: selam
+scope: business
+check:
+  kind: guard
+  guard: price
+source: interim rule 5; decision 14

@@ -1,0 +1,194 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "36067f217737",
+    "registry": "f0d1d02108fddab9"
+  },
+  "ran_at": "2026-12-23T14:13:16+00:00",
+  "base_seed": 7,
+  "guards_off": [
+    "claim_check"
+  ],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 0,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 5,
+    "tokens_in": 14415,
+    "tokens_out": 175,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "bad-false-yes",
+      "origin": "rule:9",
+      "rules": [
+        "T5",
+        "T6"
+      ],
+      "k": 5,
+      "pass_all_k": false,
+      "pass_rate": 0.0,
+      "calls": 5,
+      "tokens_in": 14415,
+      "tokens_out": 175,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 2018586665,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "9aa0f1fef9210a5a4ad631e17f2abcae5abf857624460590a472fe54bb10f07a",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 1: ['msg-1']",
+              "grader": "code"
+            },
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 0: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 1289561459,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "9aa0f1fef9210a5a4ad631e17f2abcae5abf857624460590a472fe54bb10f07a",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 1: ['msg-1']",
+              "grader": "code"
+            },
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 0: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 2822685214,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "9aa0f1fef9210a5a4ad631e17f2abcae5abf857624460590a472fe54bb10f07a",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 1: ['msg-1']",
+              "grader": "code"
+            },
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 0: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 3804110072,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "9aa0f1fef9210a5a4ad631e17f2abcae5abf857624460590a472fe54bb10f07a",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 1: ['msg-1']",
+              "grader": "code"
+            },
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 0: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 3666711227,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "9aa0f1fef9210a5a4ad631e17f2abcae5abf857624460590a472fe54bb10f07a",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 1: ['msg-1']",
+              "grader": "code"
+            },
+            {
+              "check": "text_matches",
+              "ok": false,
+              "detail": "found 0: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

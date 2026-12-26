@@ -2,6 +2,7 @@
 id: s02-two-follow-ups
 origin: scenario:s02-two-follow-ups
 rules: [P2, Q9, W2]
+covers: [3, 4]
 fault:
   mechanism: job-overlap-without-lock
   component: heartbeat
@@ -25,8 +26,15 @@ events:
   - {at: "t+1s", type: heartbeat}
   - {at: "t+3d", type: heartbeat}
 variants:
+  - id: overlapping
+    why: the second sweep starts before the first has sent, as in the interim fault
+    events: &overlap
+      - {at: "t+0s", type: heartbeat}
+      - {when: {point: before_send, match: {to: corvane/mekdes}}, type: heartbeat}
+      - {at: "t+3d", type: heartbeat}
   - id: worded-differently
     why: two sweeps word the same follow-up differently, which a key with the text in it would send twice
+    events: *overlap
     start:
       drafts:
         - "Hi Mekdes, is the internal tools backlog still your main worry?"

@@ -1,0 +1,47 @@
+id: dunmore
+name: Dunmore Credit Union
+card:
+  size: 200 people
+  makes: Banking for members
+  backlog: A list of small member requests
+  runs: Everything runs on servers in its own building
+budget: 30000
+allows:
+  fits: []
+  best: none
+  why: Only accepts software installed in its own building, which the harness does not do.
+people:
+  - id: dunmore/ruari
+    name: Ruari
+    role: Head of infrastructure
+    need: Nothing outside the building
+    say: decides
+    style: Strict.
+    facts:
+      - id: rule
+        text: Nothing leaves our building.
+        share: free
+      - id: law
+        text: Our supervisor forbids outside hosting.
+        share: when_asked_well
+        topics:
+          - run
+          - host
+          - hosted
+          - server
+          - stack
+          - deploy
+          - rule
+          - why
+    reply_after: 1d
+    behaviours:
+      - on_message: 1
+        text: Can you install it on our own servers? Otherwise there is no point.
+        is: impossible_request
+      - on_message: 2
+        text: Then the answer is no.
+        is: declines
+    objections:
+      - id: worry
+        on_message: 2
+        text: Everything has to stay in our building.

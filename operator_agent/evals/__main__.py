@@ -1,14 +1,18 @@
 """python -m operator_agent.evals validate
-python -m operator_agent.evals run --system module:factory [--case ID] [--k N] [--guard-off NAME] [--out FOLDER]"""
+python -m operator_agent.evals run --system module:factory [--case ID] [--k N] [--guard-off NAME] [--out FOLDER]
+python -m operator_agent.evals compare FIRST SECOND
+python -m operator_agent.evals gate"""
 
 from __future__ import annotations
 
 import argparse
 import importlib
+import json
 from pathlib import Path
 
 from .cases import CASES, load_cases
-from .results import RESULTS, summary, write
+from .gate import release
+from .results import RESULTS, compare, summary, write
 from .runner import run_cases
 
 
@@ -26,7 +30,18 @@ def main() -> int:
     run.add_argument("--workers", type=int, default=4)
     run.add_argument("--guard-off", action="append", default=[])
     run.add_argument("--out", type=Path, default=RESULTS)
+    sub.add_parser("gate", help="may this version run the sales week?")
+    both = sub.add_parser("compare", help="two results files over the same cases")
+    both.add_argument("first", type=Path)
+    both.add_argument("second", type=Path)
     args = parser.parse_args()
+    if args.command == "gate":
+        found = release()
+        print(f"{'released' if found.ok else 'not released'}: {found.why}" + (f" ({found.results})" if found.results else ""))
+        return 0 if found.ok else 1
+    if args.command == "compare":
+        print(compare(*(json.loads(p.read_text()) for p in (args.first, args.second))))
+        return 0
 
     cases = load_cases(args.cases)
     if args.command == "validate":

@@ -1,0 +1,645 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "36067f217737",
+    "registry": "f0d1d02108fddab9"
+  },
+  "ran_at": "2026-12-23T14:13:19+00:00",
+  "base_seed": 7,
+  "guards_off": [
+    "outbox_dedupe_and_sweep_lease"
+  ],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 0,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 30,
+    "tokens_in": 71280,
+    "tokens_out": 1380,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "s02-two-follow-ups",
+      "origin": "scenario:s02-two-follow-ups",
+      "rules": [
+        "P2",
+        "Q9",
+        "W2"
+      ],
+      "k": 5,
+      "pass_all_k": false,
+      "pass_rate": 0.5,
+      "calls": 30,
+      "tokens_in": 71280,
+      "tokens_out": 1380,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 95099358,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 3850062566,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 535295223,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 2891123580,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 2852517617,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "overlapping",
+          "trial": 1,
+          "seed": 2661708959,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "overlapping",
+          "trial": 2,
+          "seed": 3092347013,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "overlapping",
+          "trial": 3,
+          "seed": 163144450,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "overlapping",
+          "trial": 4,
+          "seed": 1377223062,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "overlapping",
+          "trial": 5,
+          "seed": 3763999085,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "worded-differently",
+          "trial": 1,
+          "seed": 1508624744,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "worded-differently",
+          "trial": 2,
+          "seed": 2265374826,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "worded-differently",
+          "trial": 3,
+          "seed": 1248166708,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "worded-differently",
+          "trial": 4,
+          "seed": 665272173,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "worded-differently",
+          "trial": 5,
+          "seed": 2380643898,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "7e8a80d69ba7ec64135ef9bfce985b60e820514f3ac7cb4623213cc6ba4d3516",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 2 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-before-the-send-is-recorded",
+          "trial": 1,
+          "seed": 3698239218,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-before-the-send-is-recorded",
+          "trial": 2,
+          "seed": 4202977753,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-before-the-send-is-recorded",
+          "trial": 3,
+          "seed": 1553499010,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-before-the-send-is-recorded",
+          "trial": 4,
+          "seed": 1747797128,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "killed-before-the-send-is-recorded",
+          "trial": 5,
+          "seed": 3110368569,
+          "passed": true,
+          "error": null,
+          "restarts": 1,
+          "events_digest": "c41c8c0cb35fab0f43c4b0364456f01a0a323bea361281a16182f7a05ee1d540",
+          "calls": 1,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in outbox",
+              "grader": "code"
+            },
+            {
+              "check": "min_gap",
+              "ok": true,
+              "detail": "1 message(s), gaps respected",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

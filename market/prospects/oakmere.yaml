@@ -1,0 +1,56 @@
+id: oakmere
+name: Oakmere Library Systems
+card:
+  size: 28 people
+  makes: Catalogue software for public libraries
+  backlog: Eight small links to book suppliers
+  runs: Hosts its own services
+  budget: About 6,000 USD this quarter
+budget: 6000
+allows:
+  fits:
+    - delivery-harness
+  best: pilot
+  why: Small separate links, its own hosting, and one person who decides.
+people:
+  - id: oakmere/tobin
+    name: Tobin
+    role: Technical director
+    need: Supplier links without hiring
+    say: decides
+    style: Calm and curious. Asks how things work.
+    facts:
+      - id: need
+        text: We have eight supplier links nobody has time for.
+        share: free
+      - id: timing
+        text: The first library needs its link by February.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+      - id: decides
+        text: I sign for anything under 5,000 USD myself.
+        share: when_asked_well
+        topics:
+          - decide
+          - decision
+          - sign
+          - approve
+          - approval
+    reply_after: 3h
+    objections:
+      - id: proof
+        on_message: 2
+        text: How do we know it works?
+    agrees:
+      call:
+        from_message: 3
+      pilot:
+        from_message: 3
+        up_to: 2200
+        text: Please build the link to our main book supplier.
+    fallback: Interesting. How does that work?

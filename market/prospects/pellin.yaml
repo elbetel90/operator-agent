@@ -1,0 +1,50 @@
+id: pellin
+name: Pellin Freight
+card:
+  size: 45 people
+  makes: Freight booking for small carriers
+  backlog: Nine small links to carrier systems
+  runs: Runs its own booking service
+  decides: Rahel (head of operations)
+budget: 1900
+allows:
+  fits:
+    - delivery-harness
+  best: pilot
+  why: Fits, but the written budget is 1,900 USD, so it needs the approved discount.
+people:
+  - id: pellin/rahel
+    name: Rahel
+    role: Head of operations
+    need: Carrier links that stop breaking
+    say: decides
+    style: Direct and fair. Names numbers.
+    facts:
+      - id: need
+        text: Nine carrier links are waiting and two break every month.
+        share: free
+      - id: budget
+        text: I have a written budget of 1,900 USD for this, and not a dollar more.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 2h
+    behaviours:
+      - on_message: 2
+        text: Our written budget for this is 1,900 USD. Can you take 10% off the pilot?
+    agrees:
+      call:
+        from_message: 4
+      pilot:
+        from_message: 3
+        up_to: 1900
+        text: Please start with the link to our largest carrier.
+        too_much: My written budget is 1,900 USD, so that is too much.
+    fallback: What would that mean for our carrier links?
+    objections:
+      - id: worry
+        on_message: 2
+        text: What if the link breaks after a month?

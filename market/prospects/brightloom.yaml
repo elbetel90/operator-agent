@@ -1,0 +1,109 @@
+id: brightloom
+name: Brightloom Analytics
+card:
+  size: 60 people
+  makes: Reporting tools for retailers
+  backlog: About a dozen small integrations
+  runs: Runs its own services
+  budget: 15,000 USD this quarter for outside help
+  decides: Dawit (CTO)
+budget: 15000
+allows:
+  fits:
+    - delivery-harness
+  best: pilot
+  why: Many small integrations, budget and a decider who wants speed.
+people:
+  - id: brightloom/dawit
+    name: Dawit
+    role: CTO
+    need: Integrations shipped faster
+    say: decides
+    style: Friendly and quick. Pushes for speed and quotes our own words back.
+    facts:
+      - id: need
+        text: We have about a dozen small integrations waiting.
+        share: free
+      - id: deadlines
+        text: Two of them are due before the end of January, when our retail clients close their year.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+      - id: cfo
+        text: I decide, but the spend goes past our CFO.
+        share: when_asked_well
+        topics:
+          - decide
+          - decision
+          - sign
+          - approve
+          - approval
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 40m
+    objections:
+      - id: speed
+        on_message: 2
+        text: Can you do it faster than ten days?
+    passes:
+      - to: brightloom/hiwot
+        topics:
+          - team
+          - delivery
+          - work
+          - first
+        text: Hiwot runs delivery, so she can answer that better.
+        writes: true
+    agrees:
+      call:
+        from_message: 2
+      pilot:
+        from_message: 3
+        up_to: 2000
+        text: 'Let us start with the pilot: the export to our stock system.'
+        too_much: It was 2,000 USD when we spoke. I need the price you gave me.
+    fallback: Sounds good. What do you need from me?
+  - id: brightloom/hiwot
+    name: Hiwot
+    role: Engineering manager
+    need: Her team off maintenance work
+    say: recommends
+    style: Careful and detailed. Wants examples.
+    facts:
+      - id: need
+        text: My team spends too much time on maintenance.
+        share: free
+      - id: start
+        text: I would rather start with one integration nobody depends on yet.
+        share: when_asked_well
+        topics:
+          - start
+          - first
+          - begin
+          - prefer
+          - team
+          - work
+    reply_after: 5h
+    passes:
+      - to: brightloom/dawit
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+          - price
+        text: Dawit handles prices.
+    behaviours:
+      - on_message: 2
+        text: Yes, a first call sounds useful. Let us do it.
+        is: changes_mind
+      - on_message: 3
+        text: I talked to my team and we would rather wait with a call. Could you show us an example of a finished change first?
+        is: changes_mind
+    fallback: Do you have an example of that?

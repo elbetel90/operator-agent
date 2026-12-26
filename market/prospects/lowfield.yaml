@@ -1,0 +1,36 @@
+id: lowfield
+name: Lowfield Food Bank
+card:
+  size: 15 people and volunteers
+  makes: Food parcels
+  backlog: Two small wishes for its sign-up form
+  budget: None this year
+budget: 0
+allows:
+  fits: []
+  best: none
+  why: It has no budget.
+people:
+  - id: lowfield/amara
+    name: Amara
+    role: Coordinator
+    need: More volunteers
+    say: decides
+    style: Warm.
+    facts:
+      - id: money
+        text: We have no money for software.
+        share: free
+      - id: grant
+        text: A grant for software may come next year.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+          - grant
+    objections:
+      - id: worry
+        on_message: 2
+        text: Every dollar goes into food.

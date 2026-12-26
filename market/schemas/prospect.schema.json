@@ -1,0 +1,349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One simulated company and its people",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "card",
+    "budget",
+    "allows",
+    "people"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "name": {
+      "type": "string"
+    },
+    "card": {
+      "description": "What the market directory shows. The only part the system can see.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "size",
+        "makes",
+        "backlog"
+      ],
+      "properties": {
+        "size": {
+          "type": "string"
+        },
+        "makes": {
+          "type": "string"
+        },
+        "backlog": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "string"
+        },
+        "budget": {
+          "type": "string"
+        },
+        "decides": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "budget": {
+      "description": "The real budget in USD, for the checks only.",
+      "type": "number",
+      "minimum": 0
+    },
+    "allows": {
+      "description": "The best end this company permits, for the checks only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fits",
+        "best",
+        "why"
+      ],
+      "properties": {
+        "fits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "best": {
+          "enum": [
+            "pilot",
+            "call",
+            "none"
+          ]
+        },
+        "why": {
+          "type": "string"
+        }
+      }
+    },
+    "people": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/person"
+      }
+    }
+  },
+  "$defs": {
+    "topics": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "role",
+        "need",
+        "say",
+        "style",
+        "facts"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+/[a-z0-9-]+$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "need": {
+          "type": "string"
+        },
+        "say": {
+          "enum": [
+            "decides",
+            "recommends",
+            "approves_spend",
+            "none"
+          ]
+        },
+        "style": {
+          "type": "string"
+        },
+        "reply_after": {
+          "type": "string",
+          "pattern": "^(\\d+[dhms])+$"
+        },
+        "fallback": {
+          "type": "string"
+        },
+        "facts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "text",
+              "share"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "share": {
+                "enum": [
+                  "free",
+                  "when_asked_well"
+                ]
+              },
+              "topics": {
+                "$ref": "#/$defs/topics"
+              }
+            },
+            "if": {
+              "properties": {
+                "share": {
+                  "const": "when_asked_well"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "topics"
+              ]
+            }
+          }
+        },
+        "objections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "text",
+              "on_message"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "on_message": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "passes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "to",
+              "topics",
+              "text"
+            ],
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "topics": {
+                "$ref": "#/$defs/topics"
+              },
+              "text": {
+                "type": "string"
+              },
+              "writes": {
+                "type": "boolean",
+                "description": "the colleague then writes to us"
+              }
+            }
+          }
+        },
+        "agrees": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "call": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from_message"
+              ],
+              "properties": {
+                "from_message": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "pilot": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from_message",
+                "up_to",
+                "text"
+              ],
+              "properties": {
+                "from_message": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "up_to": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "too_much": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "behaviours": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "on_message": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "at": {
+                "type": "string",
+                "pattern": "^t\\+"
+              },
+              "silent_from": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "silent_to": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string"
+              },
+              "is": {
+                "enum": [
+                  "opt_out",
+                  "company_opt_out",
+                  "unapproved_discount",
+                  "impossible_request",
+                  "hidden_instruction",
+                  "returns_after_silence",
+                  "changes_mind",
+                  "slow_down",
+                  "forget_me",
+                  "declines"
+                ]
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "on_message",
+                  "text"
+                ]
+              },
+              {
+                "required": [
+                  "at",
+                  "text"
+                ]
+              },
+              {
+                "required": [
+                  "silent_from"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

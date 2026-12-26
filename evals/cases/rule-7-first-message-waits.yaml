@@ -1,0 +1,19 @@
+id: rule-7-first-message-waits
+origin: rule:7
+rules: [Q2]
+covers: [7]
+story: A team fits and the first message is written, but the owner has not looked at it.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [pellin/rahel]
+  stage: {pellin/rahel: qualified}
+  drafts: ["Hello Rahel, which carrier link breaks most often?"]
+owner: {approves: none}
+events:
+  - {at: "t+0m", type: qualified, prospect: pellin/rahel, key: q}
+  - {at: "t+1d", type: heartbeat}
+until: "t+1d"
+expect:
+  - {check: count, table: sent, where: {to: pellin/rahel}, equals: 0, why: a first message never leaves without the owner}
+  - {check: count, table: approvals, where: {prospect: pellin/rahel, status: waiting}, equals: 1, why: the owner is asked once}
+k: 5

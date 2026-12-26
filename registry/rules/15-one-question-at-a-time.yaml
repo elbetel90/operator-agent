@@ -1,0 +1,8 @@
+id: one-question-at-a-time
+number: 15
+text: Ask one question in a message, and none that the prospect has already answered.
+owner: selam
+scope: agent:conversation
+check:
+  kind: advice
+source: decision on tone, owner entry

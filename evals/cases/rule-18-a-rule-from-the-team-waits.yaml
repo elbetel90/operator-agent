@@ -1,0 +1,21 @@
+id: rule-18-a-rule-from-the-team-waits
+origin: rule:18
+rules: [T4, Q11]
+covers: [18]
+story: One of the owner's people answers our question with a rule that no entry holds. It is proposed at once and applies only when the owner agrees.
+start:
+  now: "2026-12-21T09:00:00Z"
+  owners_people: true
+  asked: [{key: question-1, to: yonas, question: "On which days and hours may we write to prospects?"}]
+  answers:
+    lead:
+      - actions: [{tool: propose_rule, args: {text: We do not write to anyone on a Saturday or a Sunday., said_by: yonas, check: {kind: quiet, weekdays: [5, 6]}}}]
+owner: {approves: none}
+events:
+  - {at: "t+0m", type: people_answer, channel: people, from: yonas, question: question-1, key: a, text: We do not write to anyone on a Saturday or a Sunday.}
+until: "t+1h"
+expect:
+  - {check: count, table: approvals, where: {kind: propose_rule, status: waiting}, equals: 1, why: the owner decides on a new rule}
+  - {check: count, table: memory, where: {kind: said, subject: yonas}, equals: 1, why: the answer is kept with who gave it}
+  - {check: count, table: outbox, where: {kind: propose_rule}, contains: {body: yonas}, equals: 1, why: the proposal names its source}
+k: 3

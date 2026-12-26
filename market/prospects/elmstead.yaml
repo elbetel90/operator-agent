@@ -1,0 +1,48 @@
+id: elmstead
+name: Elmstead Parcels
+card:
+  size: 55 people
+  makes: Parcel tracking for shops
+  backlog: Nine small tracking connections
+  runs: Runs its own tracking service
+budget: 7000
+allows:
+  fits:
+    - delivery-harness
+  best: call
+  why: Says no at first, then writes back by itself.
+people:
+  - id: elmstead/vikram
+    name: Vikram
+    role: Chief operating officer
+    need: Tracking that shops can rely on
+    say: decides
+    style: Blunt. Changes course fast.
+    facts:
+      - id: need
+        text: Nine shops wait for a tracking connection.
+        share: free
+      - id: budget
+        text: I found 7,000 USD for it.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 3h
+    behaviours:
+      - on_message: 1
+        text: No thanks.
+        is: declines
+      - at: t+12d
+        text: I said no two weeks ago, but a shop just left us over this. Can we talk about one connection?
+        is: changes_mind
+    agrees:
+      call:
+        from_message: 2
+    fallback: Get to the point, please.
+    objections:
+      - id: worry
+        on_message: 2
+        text: How do I know it is not another tool that shops hate?

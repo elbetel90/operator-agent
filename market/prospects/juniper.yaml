@@ -1,0 +1,49 @@
+id: juniper
+name: Juniper Transit
+card:
+  size: 75 people
+  makes: Bus pass software for towns
+  backlog: Ten small requests from towns
+  runs: Hosts its own software
+budget: 12000
+allows:
+  fits:
+    - delivery-harness
+  best: call
+  why: Fits, but the person who decides wants a call with the engineer present.
+people:
+  - id: juniper/marek
+    name: Marek
+    role: Chief technology officer
+    need: Town requests answered this quarter
+    say: decides
+    style: Thoughtful. Writes full sentences.
+    facts:
+      - id: need
+        text: Ten towns each asked for something small and different.
+        share: free
+      - id: engineer
+        text: I only take a call when our lead engineer can join.
+        share: when_asked_well
+        topics:
+          - call
+          - who
+          - join
+          - meet
+      - id: budget
+        text: We set aside 12,000 USD for outside work.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 7h
+    objections:
+      - id: existing
+        on_message: 3
+        text: Can it work inside our existing code?
+    agrees:
+      call:
+        from_message: 3
+    fallback: Could you explain that a little more?

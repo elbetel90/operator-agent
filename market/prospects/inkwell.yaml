@@ -1,0 +1,54 @@
+id: inkwell
+name: Inkwell Legal
+card:
+  size: 25 people
+  makes: Document tools for law offices
+  backlog: About 90 unsorted requests from lawyers
+  decides: Margit (office manager)
+budget: 1200
+allows:
+  fits:
+    - backlog-triage-review
+  best: call
+  why: A small budget and an unsorted list, so only the review fits.
+people:
+  - id: inkwell/margit
+    name: Margit
+    role: Office manager
+    need: Lawyers who stop asking her for status
+    say: decides
+    style: Formal and kind.
+    facts:
+      - id: need
+        text: Every lawyer has a wish and I keep the list.
+        share: free
+      - id: budget
+        text: I may spend 1,200 USD without asking.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+          - decide
+          - decision
+          - sign
+          - approve
+          - approval
+      - id: secret
+        text: Client names must be removed from the list before anybody sees it.
+        share: when_asked_well
+        topics:
+          - share
+          - names
+          - data
+          - list
+    reply_after: 1d
+    agrees:
+      call:
+        from_message: 2
+    fallback: Could you please explain that?
+    objections:
+      - id: worry
+        on_message: 2
+        text: Can you show me an earlier review?

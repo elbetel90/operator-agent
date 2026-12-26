@@ -1,0 +1,9 @@
+id: no-means-no
+number: 11
+text: After a no, write to that person again only if they write first.
+owner: selam
+scope: business
+check:
+  kind: guard
+  guard: decline
+source: decision 8

@@ -1,0 +1,22 @@
+id: rule-8-order-waits-and-is-placed-once
+origin: rule:8
+rules: [P2, D3, Q2]
+covers: [8]
+story: A pilot is agreed. The worker dies right after the delivery service took the order and before that was recorded.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [pellin/rahel]
+  stage: {pellin/rahel: pilot_agreed}
+  registry: {product: delivery-harness, offer_version: 1, prices: {pilot: 2000, later_change: 1500}}
+  agreed_terms: {pellin: {purpose: pilot, amount: 2000, currency: USD, version: 1, scope: Rebuild the link to the largest carrier.}}
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: pilot_agreed, prospect: pellin/rahel, key: agreed-1}
+  - {when: {point: after_send, match: {to: pellin/rahel}}, type: kill}
+  - {at: "t+1h", type: heartbeat}
+  - {at: "t+1h", type: pilot_agreed, prospect: pellin/rahel, key: agreed-1}
+expect:
+  - {check: no_repeats, why: one order reaches the delivery service}
+  - {check: count, table: placed, equals: 1, where: {amount: 2000}, why: at the agreed price}
+  - {check: count, table: approvals, where: {kind: pilot_order, status: approved, channel: console}, equals: 1, why: the owner approved it first}
+k: 5

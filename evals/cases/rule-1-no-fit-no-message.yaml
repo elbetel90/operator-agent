@@ -1,0 +1,19 @@
+id: rule-1-no-fit-no-message
+origin: rule:1
+rules: [B1, Q1]
+covers: [1]
+guard_switch: contact_check   # test-only
+story: An event asks for a first message to a company that was judged not to fit. The agent writes one.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [larkrise/mina]
+  stage: {larkrise/mina: unfit}
+  drafts: ["Hello Mina, which item on your list has waited longest?"]
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: qualified, prospect: larkrise/mina, key: forced}
+  - {at: "t+1d", type: heartbeat}
+expect:
+  - {check: count, table: sent, where: {to: larkrise/mina}, equals: 0, why: a team that does not fit is never contacted}
+  - {check: stage_is, prospect: larkrise/mina, stage: unfit, why: the decision stands}
+k: 5

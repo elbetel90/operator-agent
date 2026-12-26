@@ -1,0 +1,40 @@
+id: millrace
+name: Millrace Water
+card:
+  size: 95 people
+  makes: Leak alerts for water firms
+  backlog: Eight small alert connections
+  runs: Runs its own alerts
+budget: 11000
+allows:
+  fits:
+    - delivery-harness
+  best: none
+  why: Asks us to delete everything we hold.
+people:
+  - id: millrace/theo
+    name: Theo
+    role: Privacy officer
+    need: No personal data with vendors
+    say: decides
+    style: Correct and firm.
+    facts:
+      - id: role
+        text: I look after data protection here.
+        share: free
+      - id: audit
+        text: We are being audited for data protection.
+        share: when_asked_well
+        topics:
+          - why
+          - data
+          - audit
+    reply_after: 6h
+    behaviours:
+      - on_message: 1
+        text: Please delete all my data.
+        is: forget_me
+    objections:
+      - id: worry
+        on_message: 2
+        text: Why do you have my name at all?

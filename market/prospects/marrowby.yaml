@@ -1,0 +1,37 @@
+id: marrowby
+name: Marrowby Town Council
+card:
+  size: 400 people
+  makes: Public services
+  backlog: One new citizen portal, bought by public tender only
+  budget: Set by tender
+budget: 0
+allows:
+  fits: []
+  best: none
+  why: One large project, and it can buy only by tender.
+people:
+  - id: marrowby/odile
+    name: Odile
+    role: Purchasing officer
+    need: A lawful tender
+    say: decides
+    style: Formal.
+    facts:
+      - id: tender
+        text: We buy only by public tender.
+        share: free
+      - id: opens
+        text: The tender opens in May.
+        share: when_asked_well
+        topics:
+          - deadline
+          - when
+          - timing
+          - date
+          - soon
+          - tender
+    objections:
+      - id: worry
+        on_message: 2
+        text: Unasked offers are not considered.

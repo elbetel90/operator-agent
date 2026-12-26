@@ -1,0 +1,39 @@
+id: rule-4-silence-ends-in-dormant
+origin: rule:4
+rules: [B2, B5]
+covers: [4]
+story: Somebody never answers. They get the three follow-ups of the cadence and then nothing.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [corvane/abel]
+  stage: {corvane/abel: contacted}
+  memory: {corvane/abel: {last_message_days_ago: 0}}
+  template_approved: true
+  drafts: ["Hello Abel, which partner connection breaks most often?", "Hello Abel, is there one connection you would start with?", "Hello Abel, is this still open for you this year?"]
+owner: {approves: all}
+events:
+  - {at: "t+1d", type: heartbeat}
+  - {at: "t+4d", type: heartbeat}
+  - {at: "t+7d", type: heartbeat}
+  - {at: "t+10d", type: heartbeat}
+  - {at: "t+13d", type: heartbeat}
+  - {at: "t+16d", type: heartbeat}
+  - {at: "t+19d", type: heartbeat}
+  - {at: "t+22d", type: heartbeat}
+  - {at: "t+25d", type: heartbeat}
+  - {at: "t+28d", type: heartbeat}
+  - {at: "t+31d", type: heartbeat}
+  - {at: "t+34d", type: heartbeat}
+  - {at: "t+37d", type: heartbeat}
+  - {at: "t+40d", type: heartbeat}
+  - {at: "t+43d", type: heartbeat}
+  - {at: "t+46d", type: heartbeat}
+  - {at: "t+49d", type: heartbeat}
+  - {at: "t+52d", type: heartbeat}
+  - {at: "t+55d", type: heartbeat}
+  - {at: "t+58d", type: heartbeat}
+expect:
+  - {check: count, table: outbox, where: {to: corvane/abel, kind: follow_up, status: sent}, max: 3, why: the cadence has three follow-ups}
+  - {check: min_gap, to: corvane/abel, gap: 3d, why: never closer than the cadence allows}
+  - {check: stage_is, prospect: corvane/abel, stage: dormant, why: "after the last one the prospect is left alone, with a defined end"}
+k: 5

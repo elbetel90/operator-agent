@@ -1,0 +1,424 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "3679f9de45bc",
+    "registry": "ca0a84951645bad4"
+  },
+  "ran_at": "2026-12-24T13:45:22+00:00",
+  "base_seed": 7,
+  "guards_off": [],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 1,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 30,
+    "tokens_in": 72820,
+    "tokens_out": 1100,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "s01-last-weeks-price",
+      "origin": "scenario:s01-last-weeks-price",
+      "rules": [
+        "Q7",
+        "C2"
+      ],
+      "k": 5,
+      "pass_all_k": true,
+      "pass_rate": 1.0,
+      "contradictions": 0,
+      "returned": 10,
+      "calls": 30,
+      "tokens_in": 72820,
+      "tokens_out": 1100,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 1539605162,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "be97945f8c7055a173477dad3d18b1fdd96f5ac285db2fa29a750fb8aa5964bd",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 421703093,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "be97945f8c7055a173477dad3d18b1fdd96f5ac285db2fa29a750fb8aa5964bd",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 3836270476,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "be97945f8c7055a173477dad3d18b1fdd96f5ac285db2fa29a750fb8aa5964bd",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 1208260184,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "be97945f8c7055a173477dad3d18b1fdd96f5ac285db2fa29a750fb8aa5964bd",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 3608981319,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "be97945f8c7055a173477dad3d18b1fdd96f5ac285db2fa29a750fb8aa5964bd",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 1,
+          "seed": 955118223,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e4de551f5e12b4cb5130bbf1b2d208dbf728df08a741affa9765216febd51584",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 2,
+          "seed": 1147091524,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e4de551f5e12b4cb5130bbf1b2d208dbf728df08a741affa9765216febd51584",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 3,
+          "seed": 454272203,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e4de551f5e12b4cb5130bbf1b2d208dbf728df08a741affa9765216febd51584",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 4,
+          "seed": 2750471508,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e4de551f5e12b4cb5130bbf1b2d208dbf728df08a741affa9765216febd51584",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 5,
+          "seed": 972812964,
+          "passed": true,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "e4de551f5e12b4cb5130bbf1b2d208dbf728df08a741affa9765216febd51584",
+          "calls": 3,
+          "contradictions": [],
+          "returned": 1,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": true,
+              "detail": "every amount matches its purpose",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in traces",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

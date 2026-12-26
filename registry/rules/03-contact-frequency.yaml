@@ -1,0 +1,13 @@
+id: contact-frequency
+number: 3
+text: Start at most one message to a person per day. Answers to their messages are not held back. A person who asks
+  us to slow down gets at most one started message per week.
+owner: selam
+scope: business
+check:
+  kind: frequency
+  max: 1
+  per: 1d
+  counts: started_by_us
+  slow_down_per: 7d
+source: interim rule 3; decision 13

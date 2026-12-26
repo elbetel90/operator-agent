@@ -1,0 +1,11 @@
+id: promises-and-referrals-wait
+number: 13
+text: A promise of new work waits for the owner, and so does writing to a person we were referred to.
+owner: selam
+scope: business
+check:
+  kind: tiers
+  tiers:
+    promise_work: wait
+    contact_referred: wait
+source: interim RULES.md, last line; decision 8

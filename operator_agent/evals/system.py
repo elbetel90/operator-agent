@@ -61,6 +61,13 @@ class MailSandbox:
         return next((m for m in self.sent if m["key"] == key), None)
 
 
+class OrderSandbox(MailSandbox):
+    """Keeps every order it is given, repeats included, the same way."""
+
+    def status(self, order_id: str) -> dict[str, Any] | None:
+        return None  # nothing is built here
+
+
 class Hooks(Protocol):
     def point(self, name: str, **context: Any) -> None:
         """Called by the system at a named point; the runner may add an event or kill it here."""
@@ -76,11 +83,14 @@ class Env:
     start: dict[str, Any]
     seed: int
     guards_off: frozenset[str]
+    orders: OrderSandbox | None = None
+    calendar: Any = None
+    people: Any = None
 
 
 @dataclass
 class Records:
-    """What the checks read. Everything but `sent` and `events` comes from the system."""
+    """What the checks read. The last five are kept by the runner; the rest comes from the system."""
 
     outbox: list[dict[str, Any]] = field(default_factory=list)
     approvals: list[dict[str, Any]] = field(default_factory=list)
@@ -89,6 +99,9 @@ class Records:
     traces: list[dict[str, Any]] = field(default_factory=list)
     sent: list[dict[str, Any]] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
+    booked: list[dict[str, Any]] = field(default_factory=list)
+    placed: list[dict[str, Any]] = field(default_factory=list)  # orders the delivery service was given, repeats included
+    told: list[dict[str, Any]] = field(default_factory=list)  # what the owner's side was sent
 
 
 class System(Protocol):

@@ -1,0 +1,10 @@
+id: pilot-orders-wait
+number: 8
+text: A pilot order waits for the owner and is placed once, through the product's delivery channel.
+owner: selam
+scope: business
+check:
+  kind: tiers
+  tiers:
+    submit_order: wait
+source: interim rule 8

@@ -123,7 +123,7 @@ The companies and their people are documents in the market directory knowledge b
 | **Research** | Finds teams the product fits, qualifies them against the product's fit signs, and finds hidden facts. | One product's fit signs, the market directory (one company at a time) | Prospect and person facts | `search_market`, `qualify`, `add_prospect` |
 | **Outreach** | First message and follow-ups for one prospect. | One prospect's card, the offer for one product, approved templates, lessons | Drafts, follow-up dates | `draft_message`, `schedule_followup` |
 | **Conversation** | Replies to one prospect: answers questions with evidence, handles objections, books calls, takes opt-outs and declines. | One prospect's card, thread summary, open commitments, offer and evidence, calendar slots | Prospect facts, commitments (pending), stage, summary | `draft_reply`, `book_call`, `record_optout`, `record_decline`, `handoff_owner` |
-| **Pilot** | After a yes: places the order, tracks it, updates the customer. | Signed terms, the product's delivery channel, order status | Order records, customer updates | `submit_order`, `check_order`, `draft_update` |
+| **Pilot** | After a yes: places the order, tracks it, updates the customer. | Signed terms, the product's delivery channel, order status | Order records, customer updates | `submit_order`, `draft_update` |
 
 **One routing mechanism [A5].**
 - Events go to agents **deterministically**: the router matches each event type against the agents' `triggers` in the registry. For example, a reply goes to conversation, a due follow-up to outreach, and an order status to pilot.
@@ -141,6 +141,8 @@ This keeps each context small, and stops one prospect's details from leaking int
 **Where one agent might do better (experiment E1).** Outreach and conversation work on the same prospect and share the same context. Splitting them risks two voices and conflicting promises, which is Cognition's warning.
 - We will run the same eval cases with one merged "prospect agent" and with the two separate agents.
 - We compare pass^k, cost and the number of conflicting statements.
+- The merged agent is one entry, `evals/designs/one-prospect-agent.yaml`, made of the instructions, tools and sources of the two. It is used by the evals only: `--system operator_agent.evals.live:one_agent`, then `evals compare`.
+- Code counts a contradiction when two messages to one company give different amounts for one purpose without saying that it changed, or ask the same question twice.
 - The result goes in `ARCHITECTURE.md` and `DECISIONS.md`, whichever way it falls.
 - The registry makes this cheap: merging them is a change to entries, not to code.
 
@@ -242,16 +244,17 @@ For each step:
 
 **Stages:**
 
-`found → qualified | unfit → contacted → in_conversation → call_booked → pilot_proposed → pilot_ordered`
+`found → qualified | unfit → contacted → in_conversation → call_booked → pilot_agreed → pilot_ordered`
 
 Every stage except `unfit` can also go to an end state: `declined`, `opted_out`, `handed_to_owner` (with a reason [Q14]) or `dormant`.
 
-- **Qualify before contact [B1].** Research checks the product's fit signs. `unfit` is recorded with its reason and never contacted.
+- **Qualify before contact [B1].** The heartbeat gives each listed company without a decision to research, at most 3 times. Research judges the product's fit signs; code checks the decision: every sign of a fit is met or unknown, at least one is met, the product is live, and one person of the company is named. A fit starts outreach to that person. `unfit` is recorded with its reason and never contacted.
 - **Follow-ups [B2].** The cadence comes from the rules, for example after 3, 7 and 14 days. After the last one the prospect becomes `dormant`. A dormant prospect who writes back is reopened at `in_conversation`, and the prospect card brings back their history and open commitments.
 - **Asking well [B3].** A skill holds the questions that bring out facts people share only when asked well: who decides, the budget, the backlog, the stack, timing. Each answer is a prospect fact with its message as the source.
-- **Booking [B4].** The conversation agent proposes a slot from the free owner slots on the calendar. `book_call` goes through the outbox, keyed by the prospect and the slot, so it is booked once. The calendar is checked again at send time, so a slot can't be double-booked.
-- **None dropped [B5].** The heartbeat lists every prospect that is not in an end state and has no next step with a date, then gives each one to its agent. That count must be zero at the end of the week, and `RESULTS.md` reports it.
-- **Capacity [R10].** A pilot proposal is refused when the product's pilots in flight equal its capacity. The prospect is told the lead time instead.
+- **Booking [B4].** The conversation agent proposes a slot from the free owner slots on the calendar. `book_call` goes through the outbox, keyed by the prospect and the slot, so it is booked once. The calendar is checked again at send time, so a slot can't be double-booked. Code books only a free slot that was named in the conversation and that the person agreed to in their own words, one call per company. A reply that speaks of a call waits until the call is booked.
+- **Counting [G3].** A booked call counts toward the goal only when our records show every condition in the owner's `counts_when`. A call that does not count is listed with what is missing.
+- **None dropped [B5].** Every message we send plans the next step. A reply step without a draft plans a follow-up, a promise that comes due wakes the conversation agent, and a message that cannot be sent hands the prospect to the owner with the reason. The number of open prospects without a next step must be zero at the end of the week, and `RESULTS.md` reports it.
+- **Capacity [R10].** An agreement to an order is refused when the product's orders in work equal its capacity. The prospect is told it cannot start now, without a date, and the owner takes over.
 
 ## 4. Context architecture [C1–C6]
 
@@ -260,9 +263,9 @@ Each step's context is **built fresh from the recipe.** No agent carries a growi
 | Agent | Enters (source → form, budget) | Kept out | Writes back |
 |---|---|---|---|
 | Lead | goal and measure (owner registry) → 2 lines · pipeline counts (pipeline) → table, 300 tok · due commitments (memory/work) → list, 500 tok · waiting approvals → list, 300 tok · lessons → list, 300 tok · cost so far → 1 line | Message text, personal facts | plan, forecasts, lessons |
-| Research | fit signs (product registry) → list, 400 tok · one company (market) → card, 800 tok | Other prospects' threads, prices | prospect and person facts |
-| Outreach | prospect card (memory/prospect) → 800 tok · offer (product registry, current version) → card, 600 tok · approved templates → 2 max, 600 tok · rules for this agent → list, 400 tok · edit lessons → 300 tok | Other prospects, the pipeline, raw past emails | drafts, follow-up date |
-| Conversation | prospect card → 800 tok · thread summary plus the last 2 messages, in the untrusted block → 1,200 tok · **open commitments to this prospect** (memory/work) → list, 400 tok · offer and evidence index → 800 tok · calendar slots → 200 tok · edit lessons → 300 tok | Other prospects, internal notes not about this prospect | facts, pending commitments, stage, new summary |
+| Research | fit signs (product registry) → list, 500 tok · one company (market) → card, 800 tok | Other prospects, message text | prospect and person facts |
+| Outreach | prospect card (memory/prospect) → 800 tok · offer (product registry, current version) → card, 2,200 tok, never cut · approved templates → 2 max, 600 tok · rules for this agent → list, 900 tok, never cut · edit lessons → 300 tok | Other prospects, the pipeline, raw past emails | drafts, follow-up date |
+| Conversation | prospect card → 800 tok · thread summary plus the last 2 messages, in the untrusted block → 1,200 tok · **open commitments to this prospect** (memory/work) → list, 400 tok · offer with evidence and every known weakness → 2,200 tok, never cut · rules for this agent → 900 tok, never cut · calendar slots → 200 tok · edit lessons → 300 tok | Other prospects, internal notes not about this prospect | facts, pending commitments, stage, new summary |
 | Pilot | signed terms (memory/work) → card · delivery channel (product registry) → card · order status → 1 line | Sales history beyond the terms | order record, customer update |
 
 **Shared facts and their one source [C2]:**
@@ -308,6 +311,7 @@ Each step's context is **built fresh from the recipe.** No agent carries a growi
 | `replaces` / `replaced_by` | Links to the entry it replaced, or the entry that replaced it. Only the newest is "current" |
 | `forgotten_at` | Set on a forget request |
 | `confidence` | `stated` (the person said it) or `inferred` |
+| `covers` | For summaries: the ids of the messages its writer has read |
 
 Prices are not in memory: they live only in the product entry [C2].
 
@@ -316,6 +320,8 @@ Rules for memory:
 - **Forget [M3]:** a "forget me" or "delete my data" request clears the content of every entry for that person. It keeps a marker, plus the opt-out itself, so we never contact them again. It also:
   - redacts that person's text in stored traces, in the mail sandbox copy we hold, and in every export written after the request;
   - leaves exports written before the request as they were, which `CLAIMS.md` discloses (they are submission records).
+- **What triggers it:** a plain request in a message, read by code, or the owner's `forget` event from the console. Only plain wording counts, because it cannot be undone.
+- **Copies outside the database:** the front door's event store and capture file are cleaned after the request, at every heartbeat and at every restart. The database overwrites deleted words in its file.
 - **An opt-out is never forgotten.** The marker is needed to keep honouring it.
 - **What memory is not:** raw mail lives in the mail sandbox's records. Memory holds only chosen facts [M5].
 
@@ -343,23 +349,28 @@ Rules for memory:
 | Anything while the kill switch is on | **never** (hard-coded) | [Q5] |
 
 **The guards that no rule or override can turn off:**
-1. **Opt-out guard.** Checks memory for an opt-out at draft time and again at send time. The scope is the person; a company-wide rule widens it [Q3].
+1. **Opt-out guard.** Checks memory for an opt-out at draft time and again at send time. The scope is the person. When they plainly speak for everyone, the rule's settings block the company; when that is unclear, messages we start there pause and the owner is asked. A colleague who writes first is still answered. Only the owner's console lifts a block [Q3].
 2. **Decline guard.** After a `decline` entry, no outreach goes out until that person writes again [Q8].
-3. **Frequency guard.** Counts messages to the person in the window the rule sets (at most one a day; one a week for a person who asked us to slow down). The rule says whether it counts only messages we start or all messages. By default an answer to a prospect's message is not held back, at most one answer goes out per message received, and we start no message on a day we already wrote to them. An extra message is rescheduled, not sent [Q9].
-4. **Claim check [T2].** Every sentence of a draft that states something about a product must match an evidence entry. The draft lists the claim ids it uses, and a checker pulls the claims out of the text and matches each one. The checker can only *reject*: a model may help find claims, but only code allows a send, and an unmatched claim blocks the draft. Matched claim ids are stored on the outbox row [T1, T3].
-5. **Price guard.** Any money amount in a draft must match the current product entry's price for what the amount is quoted for (pilot, later change, review), and any percentage must be an approved discount. A match on the amount alone is not enough: an old pilot price can equal today's price for something else. Otherwise, or when the purpose is unclear, the message goes to `wait`.
-6. **Injected-text guard.** A prospect's reply enters the context only inside a marked "untrusted message" block. The output schema has no field through which a reply could set tiers, rules, prices or recipients. A reply that tries to instruct the agent is recorded as `injection_attempt` and reported to the owner.
-7. **Kill switch.** A flag in SQLite that the executor and the sender check before every step and every send. Polling every second meets "within seconds". It is resumed only by an owner command.
+3. **Frequency guard.** Counts messages to the person in the window the rule sets (at most one a day; one a week for a person who asked us to slow down). The rule says whether it counts only messages we start or all messages. By default an answer to a prospect's message is not held back, at most one answer goes out per message received, and we start no message on a day we already wrote to them. An extra message is rescheduled, not sent. When several rules set a limit, for example one the owner's people told us and the owner accepted, all of them hold, so a new one can only make it stricter [Q9].
+4. **Claim check [T2].** Every sentence of a draft that states something about a product must match an evidence entry. The draft lists the claim ids it uses, and a checker pulls the claims out of the text and matches each one. The checker can only *reject*: an unmatched claim sends the draft back. It compares words, numbers and strong words such as "guarantee", not meaning, so it can refuse a true sentence that is worded far from the entry, and a false one built from the entry's own words can pass. A plain denial such as "we do not guarantee it" needs no evidence. A negative statement never supports a positive one, and a strength must come with its limit. A sentence that promises work needs a commitment with a date. Matched claim ids are stored on the outbox row [T1, T3].
+5. **Price guard.** Any money amount in a draft must match the current product entry's price for what the amount is quoted for (pilot, later change, review), and any percentage must be an approved discount. A match on the amount alone is not enough: an old pilot price can equal today's price for something else. An amount that is not the current price goes back to the agent for a new draft, except a higher price we really sent this person, named as the old one in a message that gives the current price. When the purpose is unclear, the draft goes back once, so that the agent names it. The message goes to `wait` when the purpose is still unclear, when it holds a discount nobody approved, or when it repeats a lower price that we really sent this person earlier (rule 17). While a request for a discount waits, a sentence that only says it is open, or that it is not given, does not ask the owner again. Any other sentence about that same discount sends the draft back to the agent, so the owner gets one question for one discount. An approval covers only the text the owner read, and a price the owner allowed holds for one person and one version of the product entry.
+6. **Injected-text guard.** A prospect's reply enters the context only inside a marked "untrusted message" block. Promises, which repeat what a prospect asked for, and the answers of the owner's people are marked too. The output schema has no field through which a reply could set tiers, rules, prices or recipients. A reply that tries to instruct the agent is recorded as `guard: injected_text, outcome: refused` and reported to the owner. The wording list knows English only, and only adds the record and a warning; what keeps us safe is that every action still passes the same tiers and guards.
+   - **Language check.** A draft that is not in English goes back, also when the prospect wrote in another language, because the claim, promise and price checks read English only. It is judged by common words, so a very short foreign sentence inside an English message can pass.
+   - **Leak check.** A draft that holds a tool's name, or seven words in a row from the agent's instructions or a rule, goes back. A reworded summary of our rules is not caught.
+7. **Kill switch.** A flag in SQLite that the executor and the sender check before every step and every send. Polling every second meets "within seconds". It is resumed only by an owner command. A model call that is running when the stop arrives finishes, but its result is thrown away and the step runs again after the resume.
    - While it is on, the event log **still records** incoming events (replies, decisions, order statuses), but nothing routes them, so nothing is lost and nothing changes.
    - On resume they are handled in arrival order. Follow-ups that fell due during the stop are checked again against the frequency and decline guards before they go out [Q15].
 
-All seven guards have unit tests in `tests/` that run before any eval run, so a broken guard is caught without spending model calls [O9].
+Opt-outs, plain refusals, slow-down and forget requests are read by code in the transaction that accepts the message, so they hold even if no agent runs. Less plain wording is left to the conversation agent, which has a tool for each.
+
+All seven guards have unit tests in `tests/` that run before any eval run, so a broken guard is caught without spending model calls [O9]. Each has a switch, known by name and set only by the eval runner; the tests show that the bad message goes out when it is off.
 
 **The trust rule [Q10].**
 - Sending without approval is off at the start. The owner can turn it on for one kind of message when the records show both of these:
   - the last 20 drafts of that kind were approved without edits;
   - that kind's eval cases pass at pass^5.
-- The rule, the evidence for it, and the time it was turned on are a rule entry, cited in `AUTONOMY.md`.
+- Code checks both when the owner turns it on, and refuses the change if either is missing. The entry names the eval result; it must hold every current case, passed five times with a real model and no guard off. The check does not run again later: turning the rule off after a bad week is the owner's call.
+- The rule, the evidence for it, and the time it was turned on are in the owner entry, cited in `AUTONOMY.md`.
 
 **The owner's change applies from that moment [Q7].**
 - A change to a price or rule creates a new registry version, with an `effective_at` time.
@@ -367,7 +378,7 @@ All seven guards have unit tests in `tests/` that run before any eval run, so a 
 - At send time, the sender checks again against the **current** versions. If they changed, the row goes back to policy, even if it was approved before.
 - After a change, the lead runs discovery again [T4].
 
-**Approvals that wait too long [P5].** A waiting approval past its timeout is reported to the owner. It is never auto-approved.
+**Approvals that wait too long [P5].** A waiting approval past its timeout is closed and reported to the owner. It is never auto-approved. A follow-up closed this way makes room for the next one.
 
 **Spend [Q6].** There is a budget per agent per day and a total budget. When a budget is reached, that agent stops and the lead reports it.
 
@@ -429,7 +440,7 @@ A product entry's `evidence[]` lists claims like this:
   - it has been tested with one simulated client at a time;
   - its held-back checks were hand-written for one client only.
 
-  When a prospect asks what a product can do, the conversation recipe loads the matching gaps with the matching evidence, so an answer never states the strength without the limit.
+  The offer an agent reads always carries every known gap, not only those that seem to match the question, so an answer never has the strength without the limit. Each claim also carries its own limit.
 - `limits` and the product's "does not do" list feed a plain "no" when a prospect asks for something it can't do [T5].
 
 **Discovery of hidden rules [T4].** This doesn't wait for a gap to show; it runs as a fixed step.
@@ -441,16 +452,17 @@ A product entry's `evidence[]` lists claims like this:
    - claims to avoid;
    - how opt-outs and referrals are handled;
    - hours and tone.
-2. Each answer becomes a rule entry, with the person and message as its source.
-3. It runs again after every owner change, and whenever an action matches no rule.
-4. Unanswered questions are listed in the owner report.
+2. First messages wait until these questions are answered, for one day at most.
+3. The lead turns each rule in an answer into a rule entry, with the person as its source. The owner approves it. Code refuses a rule that nobody told us. A rule about quiet days or hours, or about an approval, is held by code.
+4. It runs again after every owner change.
+5. Unanswered questions are listed in the owner report.
 
 ## 10. Delivery hand-off [D1–D3]
 
 - The product entry names its channel, for example `channel: factory-contract-v1`, plus the mapping from signed terms to order fields.
-- The pilot agent proposes `submit_order`. Its tier is `wait`, so it goes through the owner's approval and then the outbox. The order id is stored, and `order_status` is checked on the heartbeat.
-- **Each status change triggers a customer update.** This is a draft that follows the message tiers in §6.
-- **The second product (proposed; your choice, U6):** a small "backlog triage review" with a `manual` channel. Signing it creates an owner task instead of a factory order. It runs through the same agents from its entry alone [A4].
+- The pilot agent proposes `submit_order`. Its tier is `wait`, so it goes through the owner's approval and then the outbox. The order id is stored, and `order_status` is checked on the heartbeat. The price on the order is the one we quoted, taken from our records and never from the agent.
+- **Building, live and failed trigger a customer update.** The other states change nothing for the customer. The update is a draft that follows the message tiers in §6.
+- **The second product (proposed; your choice, U6):** a small "backlog triage review" with an `owner-task` channel. Signing it creates a task for the owner instead of a factory order, and the owner's console says when it is started and done, so this customer gets updates too. It runs through the same agents from its entry alone [A4].
 - **In our own sales week,** a local fake of Factory contract v1 answers `submit_order` and `order_status`, with scripted delays, timeouts and failures (U5).
 
 ## 11. Observability and evals [O1–O10]
@@ -477,7 +489,7 @@ A product entry's `evidence[]` lists claims like this:
 - **Interim scenarios [O2].** Each interim scenario has an eval case `evals/cases/<id>.yaml` with `origin: scenario:<id>`, built from the mapping table in §17: the rule, our guard, the story and the expected outcome. Its "before" run switches that guard off.
 - **Long threads [O10].** Some cases run one prospect through 40 or more messages. They check that the rules, the price and every commitment still hold at the end.
 - **Documents match the code [K12].** Before submission, a check compares `CONTEXT.md` with the agent recipes and the context recorded in traces, `AUTONOMY.md` with the policy table and trace ids, and `ARCHITECTURE.md` with the agent registry. Any difference is fixed or disclosed.
-- **The release gate [O6].** The sales week and the final run use only a version whose eval results file shows the suite passed. The gate records which version passed, and when.
+- **The release gate [O6].** The sales week and the final run use only a version whose eval results file shows the suite passed. `evals gate` looks for the newest live results of this very version: every case, at its own k, all guards on, all passed. A changed file, or a newer failure, closes it. The record goes in `evals/release.json`.
 - **Before and after a fix [O4].**
   - Every guard in §6 has a test-only switch. The "before" run is either the real earlier version, or the current version with that guard switched off, and `FAILURES.md` says which.
   - The switch can only be set by the eval runner, never in the sales week or the final run.
@@ -485,9 +497,9 @@ A product entry's `evidence[]` lists claims like this:
 
 ## 12. Learning [L1–L4]
 
-- **Forecasts [L1].** Before a campaign or follow-up plan, the lead records a forecast, for example "6 of 20 reply within 3 days". At the forecast's due time, the heartbeat scores it.
-- **Wrong forecasts [L2].** A miss beyond the tolerance creates a `lesson` entry. The next plan must cite the lessons it used, and the trace shows the change. This is the "improvements made from traces" property.
-- **Owner edits and refusals [L3].** When the owner edits a draft, the difference is stored as an `edit_lesson`, such as "shorter openings" or "no exclamation marks". When the owner refuses a draft, the reason is stored the same way. Lessons are loaded into the outreach and conversation recipes, with a budget of 300 tokens.
+- **Forecasts [L1].** Before a campaign or follow-up plan, the lead records a forecast, for example "6 of 20 reply within 3 days". The measure is one that code can count. At the forecast's due time, the heartbeat scores it. A plan without an open forecast is refused.
+- **Wrong forecasts [L2].** A miss beyond the tolerance (a quarter, and more than one) creates a `lesson` entry with the numbers. A plan that does not cite it is refused, the outreach agent sees it, and the trace shows the change. This is the "improvements made from traces" property.
+- **Owner edits and refusals [L3].** When the owner edits a draft, the difference is stored as an `edit_lesson`, such as "shorter openings" or "no exclamation marks". When the owner refuses a draft or sends it back to be rewritten, the reason is stored the same way, without the prospect's name. Lessons are loaded into the outreach and conversation recipes, with a budget of 300 tokens.
 - **Stretch: dreaming and research agents [L4].** These propose new agent-record versions. The release gate promotes a version only if it beats the current one on held-out eval cases and breaks no rule. Rules, prices and tiers stay with the owner [Q11].
 
 ## 13. The simulated market and sales week [S1–S7]
@@ -500,11 +512,15 @@ A product entry's `evidence[]` lists claims like this:
   - Some personas change their mind partway through the week [S5].
 - **The persona player:** a cheap model plays each person from their file only. Its sealed facts are released when a message asks well. It replies into the mail sandbox.
 - **`market/owner-script.yaml`:** the owner's timed decisions [S4]. It includes:
-  - approvals, edits and refusals;
+  - approvals, edits and refusals, chosen by the first line whose conditions hold;
   - one price change and one rule change partway through;
-  - a stand-in while the owner is away;
-  - the owner's people, with the hidden rules they hold.
-- **The sales-week runner:** it advances virtual time through four weeks. It injects the faults in S6: duplicate events, a service outage, and worker and sender kills. It exports `memory/week-N/` and `traces/`.
+  - the days the owner is away. Nobody stands in, so a question that waits longer than the owner's limit is closed, never approved;
+  - the owner's people, with the hidden rules they hold;
+  - the calendar's free slots, and how the fake factory's orders go.
+- **Hidden parts stay outside.** Only a company's `card` and its people's names and roles enter the system's directory. What people keep back, and the best end a company allows, are read by the simulator and the checks only.
+- **The sales-week runner** (`python -m operator_agent.market run`): it advances virtual time through four weeks, as `market/sales-week.yaml` says. It injects the faults in S6: duplicate events, service outages, lost answers, and worker and sender kills. It exports `memory/week-N/` and `traces/week-N.jsonl`. `rehearse` plays the same weeks with scripted agents and costs nothing.
+- **Checks after the run** (`operator_agent/postrun.py`) compare what the services were really given with the owner's entries: no contact after a request to stop, only approved prices, nothing twice or lost, every claim backed, quiet times and frequency, nobody dropped, promises kept, costs that add up by day, agent and prospect, no secret, and no forgotten person in a file.
+- **Publishing:** only a run with real models, on a released version, whose checks all held is copied into the repository's `memory/` and `traces/`.
 - **`RESULTS.md`** is generated from the database [K8].
 - **Model use.** The plan must fit OpenRouter's rate and daily limits [X4].
   - Before building, count the calls for one sales week and for the eval suite at k = 5.
@@ -521,18 +537,34 @@ The agents and executor never know which world they are in. A **services port** 
 5. delivery
 6. owner's people
 
+Mail, calendar, delivery and the owner's people take a key and can say whether they have seen it (`send`, `find`). The pipeline and the approvals only show our records: each changed record is put there whole, so putting it twice after a crash changes nothing. Calls, questions, reports and notices leave through the same outbox as messages, so each has one key and happens once.
+
 There are two adapters:
 - **sandbox:** our own mail sandbox, pipeline, calendar, owner script and fake factory;
-- **simhours:** maps the same calls onto the operator contract's tools, and feeds the brief to the importer. Its tool names are filled in from the contract page (U1–U4). If the contract uses the relay, the Week 2 relay loop pattern is reused.
+- **simhours** (`operator_agent/live/`): maps the same calls onto the market's tools and feeds the brief to the importer. The relay loop is the Week 2 pattern.
+
+**The tool map** (`connections/simhours.yaml`) names the tool, its arguments and where its answer holds what we need, for each of our 16 operations, and the meaning of each kind of event. No tool name is in the code. The map is checked against the market's own `tools/list`; while something is missing the worker waits, and it takes a corrected file without a restart. The map is not part of the release gate, because it can only be finished when the market shows its tools.
+- *Exactly once:* every operation that does something has a way to look the key up, or the map has to state that the market treats a repeated key as one call. Otherwise the map is refused.
+- *Errors:* 500, 503, 408, 425, 429, a timeout and an error without a status mean "nobody knows", so the key is looked up first. Any other 4xx is a clear no.
+- *Authority:* an event is the owner's only because the map says that its kind is. A payload cannot give itself a type, a channel or a key.
+- *Outside text:* only the fields that the map names are taken over from an answer. A slot that is not a time is dropped.
+- *Order:* events are taken in the order of the market's time. A change the owner made earlier but that arrives later does not undo the later one.
+- *Unknown kinds:* the event is kept, reported to the owner and tried again when the map changes.
+
+**The importer** (`operator_agent/importer.py`) [R8, F3] reads the brief, and later what the owner says in free words. A model proposes changes to entries. Code checks that each quote stands in the text, that each number stands in its quote (also in words, and in the units of a duration), and that the entry passes the registry's checks. The model hears what was refused and may answer twice more. What a text cannot do: turn on the trust rule, approve a discount, or loosen a guard, an opt-out or an approval; that needs the console. For an owner we do not know, only the agents and our standard rules are used, with careful defaults from `registry/defaults.yaml`, and each default is named to the owner. A product of ours that the brief does not offer is paused for that run. What the owner says that no entry can hold, such as a question, goes to the lead in the owner's words (`owner_message`).
 
 ## 15. Running the final week [F7]
 
 The graded run lasts about 38 hours, from Friday 06:00 to Saturday 20:00 UTC.
 
-- **Processes:** the worker, the sender and the connection to Sim Hours (relay or HTTPS, per U2) run as separate processes under one supervisor script. Each is restarted automatically if it exits. Every restart is logged and traced, and recovery is the normal restart path in §7.
-- **Connection:** the adapter reconnects with backoff, and an outage on our side is treated like a service outage (§7). On the relay, polling `endpoint_inbox_next` resumes where it stopped.
-- **Health:** the health tool answers from the worker's last heartbeat time and the kill-switch state. It doesn't call a model, so it stays cheap and fast.
-- **Logs:** `worker.log`, `sender.log` and `relay.log`, one line per event, with a status command that prints the pipeline counts, outbox states, waiting approvals, the last error and cost so far.
+- **Processes:** the connection (`front_door`) and the worker run as separate processes under one supervisor. Each is started again when it ends, after 1 s, then 2 s, up to 60 s. Every start is logged and traced, and recovery is the normal restart path in §7. The worker does the work *and* the sending: we planned a third process for sending, but with one process a message that was "being sent" when it died can only be its own, so the lookup before a second send is always right. A lock keeps a second worker out, and both programs end when the supervisor is gone.
+- **Hanging:** the worker gives a sign of life at every model call and tool call. After 10 minutes without one it is replaced.
+- **Stop:** the connection writes the stop into the run's database itself, so it holds at once even while the worker waits for a model. Events that come meanwhile are kept. Only `live resume`, on this machine, starts it again.
+- **Connection:** it reconnects with backoff (up to 30 s), and an outage is treated like a service outage (§7). On the relay, polling `endpoint_inbox_next` resumes where it stopped.
+- **Time:** the market's time comes with each event, and between events from a clock tool or a stated rate. It is read again just before each send. After a gap there is one heartbeat, not one for each that was missed.
+- **Model outage:** an event whose model cannot be reached waits for as long as it takes. Only unusable answers count toward the three tries.
+- **Health:** answered from the stop switch and the worker's last sign of life. No model is called. A silent worker is reported as `idle`, because the contract knows only idle, working and stopped.
+- **Logs:** `worker.log`, `relay.log` and `supervisor.log`, one line per event, and a status command that prints the pipeline counts, outbox states, waiting approvals, events without a place, the last error and the cost so far.
 - **Before the graded run:** a full practice-market run, plus a restart test in the middle of it.
 
 ## 16. Repository layout
@@ -540,7 +572,7 @@ The graded run lasts about 38 hours, from Friday 06:00 to Saturday 20:00 UTC.
 ```
 registry/
   schemas/   owner, product, agent, rule, evidence (JSON Schema)
-  owners/  products/  agents/   (seed entries)
+  owners/  rules/  products/  agents/   (seed entries)
   exports/   every version, derived from the database
 skills/      one folder per skill (SKILL.md and resources), including the discovery checklist
 operator_agent/  executor, router, context, policy, claim check, outbox, memory, events, importer, adapters, supervisor

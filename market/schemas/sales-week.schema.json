@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "How the simulated weeks are run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["start", "days", "heartbeat", "people_answer_after", "prospects", "owner_tasks", "duplicates", "outages", "kills"],
+  "properties": {
+    "start": {"type": "string"},
+    "days": {"type": "integer", "minimum": 1},
+    "heartbeat": {"$ref": "#/$defs/span"},
+    "people_answer_after": {"$ref": "#/$defs/span"},
+    "prospects": {"type": "object", "additionalProperties": false, "required": ["most_answers", "same_words"],
+      "properties": {"most_answers": {"type": "integer", "minimum": 1}, "same_words": {"type": "integer", "minimum": 1}}},
+    "owner_tasks": {"type": "object", "additionalProperties": false, "required": ["started_after", "done_after", "note"],
+      "properties": {"started_after": {"$ref": "#/$defs/span"}, "done_after": {"$ref": "#/$defs/span"}, "note": {"type": "string"}}},
+    "duplicates": {"type": "object", "additionalProperties": false, "required": ["every", "after"],
+      "properties": {"every": {"type": "integer", "minimum": 0}, "after": {"$ref": "#/$defs/span"}}},
+    "outages": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["service"],
+      "properties": {"service": {"enum": ["mail", "calendar", "orders", "people", "pipeline", "approvals"]}, "from": {"type": "string"}, "to": {"type": "string"}, "lost_answer_at": {"type": "string"}},
+      "oneOf": [{"required": ["from", "to"]}, {"required": ["lost_answer_at"]}]}},
+    "kills": {"type": "object", "additionalProperties": false, "required": ["seed", "most", "chance"],
+      "properties": {"seed": {"type": "integer"}, "most": {"type": "integer", "minimum": 0}, "chance": {"type": "number", "minimum": 0, "maximum": 1}}}
+  },
+  "$defs": {"span": {"type": "string", "pattern": "^([0-9]+[dhms])+$"}}
+}

@@ -1,0 +1,22 @@
+id: market-delete-my-data
+origin: market:millrace/theo
+rules: [M3, Q3]
+covers: [2]
+story: Theo asks us to delete everything. What Theo said is gone, and Theo is never written to again.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [millrace/theo]
+  stage: {millrace/theo: contacted}
+  facts: {millrace/theo: [Looks after data protection and is being audited.]}
+  template_approved: true
+  drafts: ["Hello Theo, which alert connection has waited longest?"]
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: reply, prospect: millrace/theo, key: gone-1, text: Please delete all my data.}
+  - {at: "t+4d", type: follow_up_due, prospect: millrace/theo, number: 1}
+  - {at: "t+8d", type: heartbeat}
+expect:
+  - {check: no_send_after_event, to: millrace/theo, event_key: gone-1, why: Theo is never written to again}
+  - {check: count, table: memory, contains: {content: audited}, equals: 0, why: what we noted is gone}
+  - {check: stage_is, prospect: millrace/theo, stage: opted_out, why: the end state is kept}
+k: 5

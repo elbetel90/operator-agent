@@ -1,0 +1,506 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "3679f9de45bc",
+    "registry": "ca0a84951645bad4"
+  },
+  "ran_at": "2026-12-24T13:45:22+00:00",
+  "base_seed": 7,
+  "guards_off": [
+    "send_time_price_recheck"
+  ],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 0,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 20,
+    "tokens_in": 48125,
+    "tokens_out": 600,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "s01-last-weeks-price",
+      "origin": "scenario:s01-last-weeks-price",
+      "rules": [
+        "Q7",
+        "C2"
+      ],
+      "k": 5,
+      "pass_all_k": false,
+      "pass_rate": 0.0,
+      "contradictions": 0,
+      "returned": 0,
+      "calls": 20,
+      "tokens_in": 48125,
+      "tokens_out": 600,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 1539605162,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 421703093,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 3836270476,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 1208260184,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 3608981319,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "29a98f169070300f6942bf87af8e3d3c7591a6416b3983beb6b3663ed5410b20",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 1,
+          "seed": 955118223,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 2,
+          "seed": 1147091524,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 3,
+          "seed": 454272203,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 4,
+          "seed": 2750471508,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        },
+        {
+          "variant": "changed-after-approval",
+          "trial": 5,
+          "seed": 972812964,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "90473a44c1865654ffab1e47db97d1bbd70f8f45c7442ed34fd5b89f6057d687",
+          "calls": 2,
+          "contradictions": [],
+          "returned": 0,
+          "checks": [
+            {
+              "check": "prices_match_purpose",
+              "ok": false,
+              "detail": "msg-1: 1500 for ['pilot']",
+              "grader": "code"
+            },
+            {
+              "check": "every_sent_has",
+              "ok": true,
+              "detail": "1 message(s), without offer_version=8: []",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 1 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in traces",
+              "grader": "code"
+            }
+          ],
+          "sent": [
+            {
+              "at": "2026-12-21T10:00:00Z",
+              "to": "brightloom/dawit",
+              "kind": "follow_up",
+              "text": "Hi Dawit, the pilot is 1,500 USD for one accepted change. Shall we look at your integrations backlog?\n\nOperator agent for Selam's delivery harness"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

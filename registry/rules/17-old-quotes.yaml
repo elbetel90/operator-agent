@@ -1,0 +1,7 @@
+id: old-quotes
+number: 17
+text: "When a price falls, a person who was quoted the old one gets the new one, and our next message says so. When it rises, the owner decides whether to honour the old quote. Terms already agreed stay as agreed."
+owner: selam
+scope: business
+check: {kind: tiers, tiers: {honour_old_quote: wait}}
+source: decision 15

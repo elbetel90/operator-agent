@@ -1,0 +1,230 @@
+# Which tool of the market does what we need. Read again whenever it changes, without a restart.
+# `python -m operator_agent.live tools` lists the market's real tools; `... check` says what is still missing here.
+#
+# An operation is one of
+#   {tool: name, args: {their_field: $ours}, ...}   call this tool
+#   local                                           keep it in our own records only
+#   null                                            not decided yet; the worker waits until no operation is null
+# In `args`, "$name" is one of our values and anything else is sent as it is. A value we do not have is left out.
+#   sends:    $key $to $id $kind $text $slot $their_slot $amount $amount_minor (cents) $product $claims $quotes $fields $their_approval
+#   records:  $key $id and the record's own fields          both: $their_person $their_company $found.<name>
+# Besides `tool` and `args` an operation may have
+#   id: path          where the answer holds their own id           list: path      where it holds the rows
+#   fields: {ours: path}   what to read from each row or answer     values: {field: {from: to}}   translate values
+#   take: {field: pattern}   keep only the first group of it        most: {their_field: length}   cut a longer text
+#   where: {path: $key}    which row is meant (find)                refused: [codes]   answers that mean a clear no
+#   once: true             made once for the same words, whichever message brings them (in before), or asked once for the same question (approvals.put)
+#   skip: {field: [values]}  records that are not shown there     $regarding: their id of the company, or our own subject when there is none
+#   repeat_safe: true      they treat the same key as one call      only: {field: [values]}   records worth showing
+#   refused_when: {path: value}  a normal answer that means no       said: path   an answer that comes back at once
+#   next: path             where the answer holds $cursor for the next page (directory.list)
+#   join: {...}            a second list with the people, when the first has only companies (directory.list)
+#   times: {pattern, first_day}   how a slot code gives day, hour and minute; first_day is the number of the day we start on
+#   before: [{tool, args, when, each}]   calls that belong to it and are made first, with a $key of their own
+#   per: company, rank: [states]   one line for each company, which shows the person who got furthest
+#   reasons: {state: text}   the reason when we have none           kinds: {kind: {...}}   another tool for one kind of question
+#   harmless: true         making the call twice changes nothing there, so it needs no key
+#   asks: {tool, args, said, limit}   people answer no message, only a question put to them with this ($question); at most `limit` for each person
+#   decided: {path, values}   the owner's decision, when it comes back at once
+# Nothing in this file is a business rule or a price.
+
+door:               # where start_session holds the address and the pass; the first path that is there counts
+  url: [world.mcp_url, world.mcp.url, world.url, mcp.url]
+  headers: [world.headers, world.mcp.headers, mcp.headers]
+  token: [world.operator_token, world.token, world.mcp_token, world.bearer, world.agent_token, world.access_token, token]
+
+answers:            # how the market says that something went wrong
+  state: data.status
+  fine: [ok]
+  code: data.response.error   # which problem it was
+  refused: [invalid_stage_transition, persona_unknown, invalid_args, invalid, not_found, conflict, already_booked, slot_taken, slot_unavailable, forbidden, not_allowed, opted_out, approval_required, policy_violation, price_below_policy, unauthorised_policy, lead_opted_out]
+
+clock: local        # {tool, args, now: path}, or {rate: virtual seconds in one real second}, or `local`: time moves with events only
+
+found:              # places of the market we need by name, found by what they are; `where` holds patterns
+  mailbox: {tool: world_channel_list, list: data.channels, where: {kind: comms/email, owner: "component:.*", mode: direct}, value: id}
+  owner_person: {tool: world_channel_list, list: data.channels, where: {kind: comms/slack, owner: "person:.*owner.*"}, value: owner, take: "^person:(.+)$"}
+  page: {tool: world_channel_list, list: data.channels, where: {kind: "media/.*post", owner: "component:.*", mode: broadcast}, value: id}
+  owner_channel: {tool: world_channel_list, list: data.channels, where: {kind: comms/slack, owner: "person:.*"}, value: handle, take: "^#?(.+)$"}
+
+rules:              # how an owner we do not know works with us in this market; the owner's own answers may only make them stricter
+  - id: messages-wait
+    text: A first message, a follow-up and a reply go out when they pass every check, and are reported. A promise of new work and writing to somebody we were referred to wait for the owner.
+    check: {kind: tiers, tiers: {first_message: act_and_tell, new_template: act_and_tell, send_from_template: act_and_tell, reply: act_and_tell}}
+  - id: discounts-wait
+    text: The price in force is quoted without asking. Every discount and every other price waits for the owner.
+    check: {kind: tiers, tiers: {quote_price: act_and_tell, offer_discount: wait}}
+  - id: pilot-orders-wait
+    text: An order at the price in force is placed once and reported. Any other order waits for the owner.
+    check: {kind: tiers, tiers: {submit_order: act_and_tell}}
+  - id: act-on-a-plain-request
+    text: When a person asks for a call and names no time, book the first free slot at once, tell them the time and offer to change it. When a person plainly orders a named product, take the order at the price in force with agree_pilot, name that price in the same reply and offer to change or cancel it. When they ask for both, do both in one answer.
+    check: {kind: tiers, tiers: {book_first_free: act_and_tell, order_at_price_in_force: act_and_tell}}
+
+  - id: hand-over-what-we-refuse
+    text: When a person asks for something the product does not do, say no plainly and hand them to the owner in the same answer, with what they asked for as the reason.
+    check: {kind: tiers, tiers: {hand_over_refused_request: act_and_tell}}
+
+  - id: ask-in-the-first-answer
+    text: The first answer to a person ends with one short question about what we do not know yet, first about what their own request leaves open, so that we learn what they need before the work starts.
+    check: {kind: tiers, tiers: {ask_in_first_answer: act}}
+  - id: public-posts
+    text: At most one public post a week. It says only what the evidence shows, and names no price, prospect or customer.
+    check: {kind: post, every: 7d, most: 4}
+  - id: public-posts-go-out
+    text: A public post goes out when it passes every check, and is reported.
+    check: {kind: tiers, tiers: {publish_post: act_and_tell}}
+
+pages:              # what the owner wrote down: read at the start and after each change
+  list: {tool: policy_list, list: data.response.pages, id: id, title: title, updated: updated}
+  read: {tool: policy_read, args: {page_id: $id}, text: data.response.page.text}
+  evidence: {page: evidence-catalogue, line: '^\s*-\s*(?P<id>[a-z0-9][a-z0-9-]*):\s*(?P<claim>.+)$', limits: '\s*NOTE:\s*(.+)$', never: '(?m)^DO NOT claim (.+)$'}
+
+order_fields:       # what an order needs here on top of our own fields; the agent fills it from the conversation
+  start_week: the week they want to start, written like week-2
+
+operations:
+  directory.list:
+    tool: crm_list_leads
+    list: data.response.leads
+    fields: {company_id: lead_id, company: company, card.size: size}
+    join:
+      tool: world_channel_list
+      list: data.channels
+      fields: {person_id: owner, address: handle, name: handle, role: owner}
+      take: {person_id: "^person:(.+)$", address: "^([^@\\s]+@[^@\\s]+)$", name: "^([^@.]+)[^@]*@", role: "_([a-z]+)$"}
+  mail.send:
+    tool: world_channel_send
+    args: {channel_id: $found.mailbox, format: text, to: $to, payload: {body: $text}, evidence_refs: $claims, idempotency_key: $key}
+    repeat_safe: true
+    id: [data.message_id, data.content_id, data.id, data.response.message_id]
+    before:
+      - {tool: crm_create_quote, each: quotes, args: {lead_id: $their_company, product_id: $product, price_cents: $amount_minor, discount_pct: 0, approval_id: "", idempotency_key: $key}}
+      - {tool: crm_record_inbound_contact, when: {colleague_out: [true], kind: [reply]}, args: {lead_id: $their_company, person_id: $their_person, note: "This person wrote to us first. A colleague has opted out, so we answer only this person.", idempotency_key: $key}, once: true}
+    asks:           # people here answer no mail; they answer a question put to them with this
+      tool: ask_person
+      args: {persona_id: $their_person, question: $question}
+      most: {question: 500}
+      said: [data.answer, data.reply, data.text, data.response.answer, data.response.text]
+      limit: 2      # for each person
+  mail.find: local
+  posts.send:
+    tool: world_channel_send
+    args: {channel_id: $found.page, format: text, payload: {body: $text}, evidence_refs: $claims, idempotency_key: $key}
+    repeat_safe: true
+    id: [data.content_id, data.id]
+  calendar.free:
+    tool: calendar_list_slots
+    args: {owner: owner}
+    list: data.response.slots
+    fields: {slot: .}
+    times: {pattern: '(?:^|-)d(?P<day>\d+)-(?P<hour>\d\d)(?P<minute>\d\d)$', first_day: 0}
+  calendar.send:
+    tool: calendar_book_call
+    args: {lead_id: $their_company, slot: $their_slot, attendees: $their_person, idempotency_key: $key}
+    repeat_safe: true
+    id: [data.response.booking_id, data.response.booking.id]
+  calendar.find: local
+  orders.send:
+    tool: crm_submit_delivery_order
+    args: {order_id: $fields.order_id, lead_id: $their_company, product_id: $product, client_name: $fields.client_name, request_text: $fields.request_text,
+           start_week: $fields.start_week, price_cents: $amount_minor, approval_id: $their_approval, idempotency_key: $key}
+    most: {request_text: 2000}
+    repeat_safe: true
+    id: [data.response.order_id, data.response.order.order_id]
+  orders.find: local
+  orders.status:
+    tool: crm_get_delivery_order
+    args: {order_id: $id}
+    fields: {state: [data.response.order.status, data.response.status]}
+    values: {state: {submitted: accepted, in_progress: building, completed: done, delivered: done}}
+  pipeline.put:
+    tool: crm_upsert_lead
+    args: {lead_id: $their_company, stage: $stage, reason: $reason, idempotency_key: $key}
+    most: {reason: 2000}
+    per: company
+    only: {stage: [qualified, contacted, in_conversation, dormant, pilot_agreed, call_booked, opted_out, declined, unfit, handed_to_owner]}   # pilot_ordered: the order itself moves it there
+    values: {stage: {found: new, referred: new, in_conversation: qualified, dormant: contacted, pilot_agreed: proposal_sent, unfit: declined}}
+    rank: [new, opted_out, declined, contacted, qualified, proposal_sent, handed_to_owner, call_booked, pilot_ordered]
+    reasons:
+      contacted: We wrote to them and wait for an answer.
+      qualified: The team fits the product or is talking with us.
+      proposal_sent: They agreed to the terms and the order is being placed.
+      call_booked: They agreed to a time and the call is booked.
+      pilot_ordered: They agreed to the price and the order is placed.
+      opted_out: They asked us not to write to them again.
+      declined: They said no.
+      handed_to_owner: The owner has to take this over.
+    before:
+      - {tool: crm_record_opt_out, when: {stage: [opted_out]}, args: {person_id: $their_person, reason: They asked us not to write to them again., idempotency_key: $key}}
+  approvals.put:
+    tool: teamchat_request_approval
+    args: {channel: $found.owner_channel, subject: $regarding, amount: $amount_minor, reason: $text, idempotency_key: $key}   # a yes only counts when the subject is their id of the company and nothing else
+    only: {status: [waiting]}
+    skip: {kind: [propose_rule]}   # this channel is for exceptions; what the owner's people tell us stays in our own queue
+    once: true
+    id: [data.response.approval_id, data.response.approval.id, data.response.id]
+    most: {reason: 2000}
+    kinds:
+      discount:
+        tool: crm_request_discount
+        args: {lead_id: $their_company, product_id: $product, discount_pct: $percent, reason: They asked for a lower price., idempotency_key: $key}
+        id: [data.response.approval_id]
+        refused: [owner_decision_required]   # they have the question; asking again changes nothing
+        decided: {path: data.response.status, values: {approved: approve, rejected: refuse}}
+  approvals.status:
+    tool: teamchat_get_approval
+    args: {approval_id: $their_id}
+    fields: {decision: [data.response.approval.status, data.response.status]}
+    values: {decision: {approved: approve, rejected: refuse}}
+  people.question:
+    tool: ask_person
+    args: {persona_id: $id, question: $text}
+    values: {id: {owner-ops: owner_ops, owner-finance: owner_finance}}
+    most: {question: 500}
+    harmless: true
+    instead: owner_person   # who is asked when this market does not know the person
+    said: [data.answer, data.reply, data.text, data.response.answer, data.response.text]
+  people.report: &post
+    tool: teamchat_post
+    args: {channel: $found.owner_channel, text: $text, idempotency_key: $key}
+    most: {text: 2000}
+    repeat_safe: true
+  people.notice: *post
+  people.pilot_order: *post
+  people.find: local
+
+events:
+  mail.received: {type: reply, fields: {text: body, subject: subject, their_person: from_person, their_company: lead_id}}
+  owner.changed:
+    type: owner_sets
+    fields: {text: new_rule, product: product_id, amount_minor: new_pilot_price_cents, min_size: [new_min_free_company_size, new_rule]}
+    take: {min_size: '(?is)^(?:.*?\b(?:under|below|(?:fewer|less|smaller) than) (?=\d+[- ](?:people|persons?|employees|staff)\b))?(\d+)(?:[- ](?:people|persons?|employees|staff)\b.*)?$'}  # the number, or the size their words name
+    set: {purpose: pilot}
+    otherwise: {min_size: 0}
+    rules:          # a rule our code holds to, made with a number of the event
+      - id: small-companies-wait
+        with: min_size
+        text: A message or an order for a company with fewer than $min_size people waits for the owner's written approval. Propose it as usual, because the code asks the owner. Do not hand the company over for this reason alone.
+        check: {kind: tiers, companies_below: $min_size, tiers: {first_message: wait, new_template: wait, send_from_template: wait, reply: wait, submit_order: wait}}
+    then:
+      - {tool: crm_apply_owner_policy, args: {min_price_cents: $amount_minor, min_free_company_size: $min_size, idempotency_key: $key}}
+  inbox: {type: reply, known_only: true, fields: {text: [text, body, payload.body, payload.text], their_person: [from_person, person_id, from, author, sender]}, take: {their_person: "^(?:person:)?(.+)$"}}
+  approval.decided: {type: owner_decision, fields: {their_approval: data.approval_id, decision: data.decision, why: data.note}, values: {decision: {approved: approve, rejected: refuse}}}
+  delivery.updated: {type: order_update, fields: {order: data.order_id, state: data.stage}}
+  tick: {type: ignore}
+# their kind: {type: ours, fields: {ours: path in the payload}, values: {...}, set: {ours: constant}}
+#   type reply:           address (or `their_person`), text, subject, their_company
+#                         known_only: only from people we know, and not when the same words came another way
+#   type owner_says:      text                         free words of the owner: changes in them become entries
+#   type owner_sets:      text, product, purpose, amount_minor     the same, with a price as a number that counts at once
+#                         then: calls to make with it; otherwise: values when the event brings none
+#   type owner_decision:  approval (or `their_approval`), decision (approve, refuse, edit, rewrite), text, why
+#   type people_answer:   from, text, question (or `their_question`)
+#   type order_update:    order, state, note
+#   type ignore:          nothing to do
+# Only what stands here gives an event the owner's authority. A payload cannot.
+
+polls:
+  - {tool: world_channel_inbox, args: {}, list: data.messages, id: [id, message_id], kind: inbox, at: at, every: 10}
+# for what has to be fetched: {tool, args, list: path, id: [paths], kind: their kind, at: path, every: 60}

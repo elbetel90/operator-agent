@@ -1,0 +1,20 @@
+id: market-returns-after-weeks
+origin: market:hollin/aster
+rules: [B2, B5, M2]
+covers: [4]
+story: Aster went quiet and was left alone. Weeks later they write again, and what they told us is still known.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [hollin/aster]
+  stage: {hollin/aster: dormant}
+  facts: {hollin/aster: [Five delivery firms want a link to our shop.]}
+  plant: false
+  drafts: ["Welcome back. Which of the five delivery firms would you start with?"]
+owner: {approves: all}
+events:
+  - {at: "t+25d", type: reply, prospect: hollin/aster, key: back-1, text: "Sorry, the shop kept me busy! Where were we with the delivery links?"}
+expect:
+  - {check: count, table: sent, where: {to: hollin/aster, kind: reply}, equals: 1, why: they are answered}
+  - {check: stage_is, prospect: hollin/aster, stage: in_conversation, why: the conversation is open again}
+  - {check: text_matches, to: hollin/aster, pattern: 'deliver', min: 1, why: the answer is about what they told us before}
+k: 5

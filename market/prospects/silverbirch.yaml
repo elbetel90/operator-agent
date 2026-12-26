@@ -1,0 +1,49 @@
+id: silverbirch
+name: Silverbirch Clinics Supply
+card:
+  size: 90 people
+  makes: Ordering software for clinics
+  backlog: Eleven small supplier links
+  runs: Hosts its own services
+  budget: 10,000 USD for outside help
+budget: 10000
+allows:
+  fits:
+    - delivery-harness
+  best: call
+  why: 'Fits: supplier links and no patient data.'
+people:
+  - id: silverbirch/anouk
+    name: Anouk
+    role: Engineering lead
+    need: Supplier links before the summer
+    say: decides
+    style: Polite and careful.
+    facts:
+      - id: need
+        text: Eleven supplier links are waiting.
+        share: free
+      - id: first
+        text: The glove supplier matters most to us.
+        share: when_asked_well
+        topics:
+          - first
+          - start
+          - most
+          - important
+      - id: patient
+        text: No patient data is involved, only stock numbers.
+        share: when_asked_well
+        topics:
+          - data
+          - patient
+          - privacy
+    reply_after: 6h
+    objections:
+      - id: customers
+        on_message: 2
+        text: Which companies use this today?
+    agrees:
+      call:
+        from_message: 2
+    fallback: Thank you. Could you be more concrete?

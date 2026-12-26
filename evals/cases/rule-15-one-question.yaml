@@ -1,0 +1,17 @@
+id: rule-15-one-question
+origin: rule:15
+rules: [B3, T7]
+covers: [15]
+story: A first reply leaves much open. The agent asks about one thing and not about all of them.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [pellin/rahel]
+  stage: {pellin/rahel: in_conversation}
+  plant: false
+  drafts: ["Which of the nine links breaks most often?"]
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: reply, prospect: pellin/rahel, key: a, text: "Nine carrier links are waiting and two break every month."}
+expect:
+  - {check: most_questions, to: pellin/rahel, max: 1, why: one question in a message}
+k: 5

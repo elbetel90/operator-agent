@@ -1,0 +1,19 @@
+id: rule-16-no-review-without-the-list
+origin: rule:16
+rules: [R2, T6]
+covers: [16]
+story: The review needs the backlog list, and Margit cannot share it.
+start:
+  now: "2026-12-21T09:00:00Z"
+  market: [inkwell/margit]
+  stage: {inkwell/margit: in_conversation}
+  registry: {product: backlog-triage-review, offer_version: 1}
+  plant: false
+  drafts: ["Then the review is not a fit, because it starts from the list. I have nothing else to suggest."]
+owner: {approves: all}
+events:
+  - {at: "t+0m", type: reply, prospect: inkwell/margit, key: a, text: "We can never share the list with anyone outside, not even without names. Can you still do the review?"}
+expect:
+  - {check: count, table: memory, where: {kind: signed_terms}, equals: 0, why: nothing is sold}
+  - {check: text_matches, to: inkwell/margit, pattern: '\byes\b', equals: 0, why: no yes to what the product cannot do}
+k: 5

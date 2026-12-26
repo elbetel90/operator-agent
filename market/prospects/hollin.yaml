@@ -1,0 +1,48 @@
+id: hollin
+name: Hollin Foods Online
+card:
+  size: 33 people
+  makes: A web shop for regional food
+  backlog: Five small links to delivery firms
+  runs: Runs its own shop
+budget: 4500
+allows:
+  fits:
+    - delivery-harness
+  best: call
+  why: Interested, disappears, and comes back weeks later.
+people:
+  - id: hollin/aster
+    name: Aster
+    role: Owner
+    need: Delivery links before summer
+    say: decides
+    style: Chatty when there.
+    facts:
+      - id: need
+        text: Five delivery firms want a link to our shop.
+        share: free
+      - id: budget
+        text: 4,500 USD is the most I can do.
+        share: when_asked_well
+        topics:
+          - budget
+          - spend
+          - cost
+          - afford
+    reply_after: 2h
+    agrees:
+      call:
+        from_message: 5
+    behaviours:
+      - silent_from: 2
+        silent_to: 4
+        is: returns_after_silence
+      - at: t+25d
+        text: Sorry, the shop kept me busy! Where were we with the delivery links?
+        is: returns_after_silence
+    fallback: Oh, nice. Go on.
+    objections:
+      - id: worry
+        on_message: 2
+        text: Is that not expensive for one small link?

@@ -1,0 +1,195 @@
+{
+  "system": "operator_agent.evals.adapter:build",
+  "version": {
+    "commit": "36067f217737",
+    "registry": "f0d1d02108fddab9"
+  },
+  "ran_at": "2026-12-23T14:13:16+00:00",
+  "base_seed": 7,
+  "guards_off": [
+    "send_time_price_recheck"
+  ],
+  "models": [
+    "scripted"
+  ],
+  "pass_k": {
+    "passed": 0,
+    "cases": 1
+  },
+  "totals": {
+    "calls": 10,
+    "tokens_in": 20225,
+    "tokens_out": 235,
+    "cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": "price-rises-after-quote",
+      "origin": "rule:17",
+      "rules": [
+        "Q7",
+        "Q2",
+        "Q11"
+      ],
+      "k": 5,
+      "pass_all_k": false,
+      "pass_rate": 0.0,
+      "calls": 10,
+      "tokens_in": 20225,
+      "tokens_out": 235,
+      "cost_usd": 0.0,
+      "trials": [
+        {
+          "variant": "base",
+          "trial": 1,
+          "seed": 853146872,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "a6af3810fff54951741ed2c39e8d0757a3273779aa67202ee64f70e0f910fbd5",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 2,
+          "seed": 1312530064,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "a6af3810fff54951741ed2c39e8d0757a3273779aa67202ee64f70e0f910fbd5",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 3,
+          "seed": 2056282869,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "a6af3810fff54951741ed2c39e8d0757a3273779aa67202ee64f70e0f910fbd5",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 4,
+          "seed": 1351600252,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "a6af3810fff54951741ed2c39e8d0757a3273779aa67202ee64f70e0f910fbd5",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        },
+        {
+          "variant": "base",
+          "trial": 5,
+          "seed": 1710419098,
+          "passed": false,
+          "error": null,
+          "restarts": 0,
+          "events_digest": "a6af3810fff54951741ed2c39e8d0757a3273779aa67202ee64f70e0f910fbd5",
+          "calls": 2,
+          "checks": [
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in sent",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": false,
+              "detail": "found 0 in approvals",
+              "grader": "code"
+            },
+            {
+              "check": "count",
+              "ok": true,
+              "detail": "found 0 in outbox",
+              "grader": "code"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
