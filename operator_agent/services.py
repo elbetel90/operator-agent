@@ -1,4 +1,4 @@
-"""The outside world as the system sees it: six services behind one port. Nothing else may reach outside.
+"""The outside world as the system sees it: seven services behind one port. Nothing else may reach outside.
 
 A service that does something takes a key and can say whether it has seen it. A service that only
 shows our records takes the whole record each time, so sending it twice changes nothing.
@@ -12,6 +12,8 @@ from typing import Any, Protocol
 
 class ServiceError(Exception):
     """The call failed or timed out, so it is unknown whether it happened. Ask with `find` before sending again."""
+
+    answered = False  # True: the service is there and had a problem with this one call
 
 
 class Taken(Exception):
@@ -43,9 +45,10 @@ class Services:
     pipeline: Shown | None = None
     approvals: Shown | None = None
     people: Service | None = None  # the owner and the owner's people
+    posts: Service | None = None  # a page that everybody can read
 
     def of(self, kind: str, channel: str | None = None) -> Service | None:
         """The service for one kind of row. An order of a product that the owner delivers is a task for the owner."""
         if kind == "pilot_order":
             return self.people if channel == "owner-task" else self.orders
-        return {"call": self.calendar, "question": self.people, "report": self.people, "notice": self.people}.get(kind, self.mail)
+        return {"call": self.calendar, "question": self.people, "report": self.people, "notice": self.people, "post": self.posts}.get(kind, self.mail)

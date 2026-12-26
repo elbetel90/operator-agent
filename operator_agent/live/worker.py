@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import threading
 import time
 from datetime import datetime, timedelta
@@ -28,12 +29,28 @@ from ..openrouter import SpendLimit
 from ..registry import store as registry
 from ..runtime import Operator
 from ..services import ServiceError, Taken
-from . import mapping, services
+from . import mapping, pages, services
 from .runs import DOOR, folder, stop_event
 
 logger = logging.getLogger("operator_agent.worker")
 AGAIN_S = 30  # between two tries at something that failed, and between two looks at work that waits
 TRIES = 5
+STEPS = 5  # of a start
+
+
+def beside() -> Callable[[Callable[[], Any]], None]:
+    """One line of work beside the main one, for questions that a person takes long to answer. It ends with us; what was cut short is looked up after the restart."""
+    jobs: queue.SimpleQueue = queue.SimpleQueue()
+
+    def loop() -> None:
+        while True:
+            job = jobs.get()
+            try:
+                job()
+            except Exception:  # the row stays as it is and is looked up again
+                logger.exception("a question beside the work failed")
+    threading.Thread(target=loop, daemon=True, name="beside").start()
+    return jobs.put
 
 
 class Alive:
@@ -67,7 +84,9 @@ class Fresh:
 class Run:
     """One session of the market."""
 
-    def __init__(self, local: Path, session: dict[str, Any], model: Model, m: dict[str, Any], sign: Callable[[str], None], *, connect: Callable[..., McpClient] = McpClient, hooks: Any = None):
+    def __init__(self, local: Path, session: dict[str, Any], model: Model, m: dict[str, Any], sign: Callable[[str], None], *, connect: Callable[..., McpClient] = McpClient, hooks: Any = None,
+                 aside: Callable[[Callable[[], Any]], Any] | None = None):
+        self.aside = aside
         self.id, self.map, self.local, self.sign, self.hooks = session["id"], m, local, sign, hooks
         self.body = json.loads(session["body"])
         self.folder = folder(local, self.id)
@@ -86,8 +105,10 @@ class Run:
         if self.client:
             self.client.close()
         self.map, self.client = m, self.connect(url, None, headers=headers)
-        self.door = services.Door(services.World(self.client, self.sign), self.database, m)
+        self.door = services.Door(services.World(self.client, self.sign, m.get("answers")), self.database, m, parse_time(self.get("begun")))
         self.op = Operator(self.database, self.model, self.clock, services.services(self.door), hooks=Fresh(self, self.hooks), clean_outside=self._clean)
+        if self.aside:
+            self.door.aside = self.op.outbox.aside = self.aside
         self.importer = Importer(self.database, self.model, self.clock, self.op.ingest)
         self.op.recover()
 
@@ -135,10 +156,10 @@ class Run:
             if now := self._iso(mapping.pick(self._try(clock), clock.get("now") or "now")):
                 self.to(parse_time(now))
 
-    def _try(self, op: dict[str, Any]) -> Any:
+    def _try(self, op: dict[str, Any], values: dict[str, Any] | None = None) -> Any:
         """A call that may fail without harm: it is made again soon."""
         try:
-            return self.door.world.call(op, {})
+            return self.door.call(op, values or {})
         except (ServiceError, Taken) as e:
             logger.warning("%s", e)
             return None
@@ -155,16 +176,54 @@ class Run:
     def begin(self) -> None:
         """Entries, directory and brief, once. Each part may be repeated after a crash."""
         done = self.get("ready") or []
-        text = "\n\n".join(x for x in (as_text(self.body.get("brief") or ""), f"Goal: {as_text(self.body['goal'])}" if self.body.get("goal") else "") if x)
+        written = self._pages()
+        sold = ", ".join(map(str, self.body["products"])) if isinstance(self.body.get("products"), list) else ""
+        text = "\n\n".join(x for x in (as_text(self.body.get("brief") or ""), f"Goal: {as_text(self.body['goal'])}" if self.body.get("goal") else "",
+                                       f"Products to sell in this run: {sold}" if sold and written else "", pages.words(written)) if x)
         client = str(self.body.get("client_name") or "")
         for name, step in (("entries", lambda: self.importer.seed(client, text)), ("directory", lambda: services.take_directory(self.door)),
-                           ("brief", lambda: self._brief(text, client))):
+                           ("brief", lambda: self._brief(text, client)), ("proofs", lambda: self._proofs(written, self.get("begun"), "start")), ("terms", lambda: self._terms_of(client))):
             if name not in done:
                 logger.info("start: %s", name)
                 result = step()
                 done.append(name)
                 self.set("ready", done)
                 logger.info("start: %s done (%s)", name, result)
+
+    def _pages(self) -> dict[str, dict[str, str]]:
+        """The owner's pages as they were at the start, also after a restart."""
+        if (kept := self.get("pages")) is None:
+            self.set("pages", kept := pages.fetch(self.door))
+        return kept
+
+    def _change(self, kind: str, entry: dict[str, Any], key: str, at: str, start: bool = False) -> None:
+        self.op.ingest({"type": "owner_change", "channel": "console", "key": key, "at": at, "change": {"kind": kind, "entry": entry}, "note": f"{kind} {entry['id']}: {(entry.get('lineage') or {}).get('why') or entry.get('source') or ''}", "said_in": key.split("|")[0], "at_start": start})
+
+    def _products(self) -> list[dict[str, Any]]:
+        return [b for (kind, _), b in self.importer.current().items() if kind == "product"]
+
+    def _proofs(self, written: dict[str, dict[str, str]], at: str, source: str) -> int:
+        changed = pages.add_to(self.door, written, self._products())
+        for entry in changed:
+            self._change("product", entry, f"{source}|proofs|{entry['id']}", at, start=source == "start")
+        return len(changed)
+
+    def _terms_of(self, client: str) -> int:
+        """What the connection sets for an owner we do not know: the rules they work by with us, and how to reach them."""
+        entries = self.importer.current()
+        owner = next((b for (kind, _), b in entries.items() if kind == "owner"), None)
+        if owner is None or self.importer.is_ours(owner["id"]):
+            return 0
+        at, n = self.get("begun"), max((b["number"] for (kind, _), b in entries.items() if kind == "rule"), default=0)
+        for r in self.map.get("rules") or []:
+            old = entries.get(("rule", r["id"]))
+            n += old is None
+            self._change("rule", {"scope": "business", "number": old["number"] if old else n, "owner": owner["id"], "source": "set for this connection", **r}, f"start|terms|{r['id']}", at, start=True)
+        if (id := self.door.found().get("owner_person")) and id not in [p["id"] for p in owner["people"]]:
+            owner["people"].append({"id": id, "role": "The owner", "knows": ["what needs approval", "rules written down nowhere", "whatever the others cannot answer"]})
+            owner["lineage"] = {"changed_by": "owner", "why": "The owner can be asked here."}
+            self._change("owner", owner, "start|terms|owner", at, start=True)
+        return len(self.map.get("rules") or [])
 
     def _brief(self, text: str, client: str) -> int:
         """A brief nobody can read must not stop the run for good: after some tries we go on with the entries we have, and say so."""
@@ -202,7 +261,7 @@ class Run:
                 logger.info("event %s: %s", r["id"], how["type"])
             except (KeyError, TypeError, ValueError, AttributeError, Unreadable) as e:  # its shape is not what the map says
                 tries = int(self._note(r["id"]) or 0) + 1
-                logger.error("event %s: cannot be used (%s), try %d", r["id"], type(e).__name__, tries)
+                logger.error("event %s: cannot be used (%s), try %d; it has %s", r["id"], type(e).__name__, tries, mapping.shape(r["body"].get("payload")))
                 self._mark(r["id"], "refused" if tries >= TRIES else "failed", str(tries))
         return done
 
@@ -225,16 +284,24 @@ class Run:
         kind = how["type"]
         if kind == "ignore":
             return
-        if missing := [f for f in mapping.NEEDS[kind] if e.get(f) in (None, "")]:
+        if missing := [f for f in mapping.NEEDS[kind] if e.get(f) in (None, "") and not (f == "address" and e.get("their_person"))]:
             raise ValueError(missing)
         event: dict[str, Any] = {"type": kind, "key": id, "at": at, "channel": "console" if kind in mapping.CONSOLE else "world"}
         if kind == "reply":
+            if how.get("known_only") and not (e.get("their_person") and self._ours("person", e["their_person"])) or how.get("known_only") and self._heard(self._ours("person", e["their_person"]), e["text"]):
+                return
             with self.database.write() as db:
-                event |= {"prospect": services.meet(db, str(e["address"])), "text": str(e["text"])}
-        elif kind == "owner_says":
+                event |= {"prospect": services.meet(db, e.get("address"), e.get("their_person"), e.get("their_company")), "text": str(e["text"])}
+            if (subject := str(e.get("subject") or "").strip()) and subject.lower() not in event["text"].lower():
+                event["text"] = f"{subject}\n\n{event['text']}"
+        elif kind in ("owner_says", "owner_sets"):
+            if kind == "owner_sets":
+                e["text"] = self._sets(id, at, how, e)
             found = self.importer.take(str(e["text"]), source=id, at=at)
             if left := self.importer.left(id) if found else str(e["text"]):  # a question or a wish is for the lead
                 self.op.ingest({**event, "type": "owner_message", "text": left})
+            if kind == "owner_sets":  # an old page must not bring the old number back
+                self._price(f"{id}|again", at, e)
             return
         elif kind == "owner_decision":
             approval = e.get("approval") or self._ours("approvals", e.get("their_approval"))
@@ -244,6 +311,66 @@ class Run:
         else:
             event |= {k: str(e[k]) for k in ("order", "state", "note") if e.get(k)}
         self.op.ingest(event)
+
+    def _price(self, key: str, at: str, e: dict[str, Any]) -> dict[str, Any] | None:
+        """Set a price the owner's event gives as a number. No model has to read it, so it holds at once. Returns the price in force."""
+        live = [p for p in self._products() if p["status"] == "live"]
+        product = next((p for p in live if p["id"] == e.get("product")), live[0] if len(live) == 1 and not e.get("product") else None)
+        if product is None:
+            return None
+        purpose = str(e.get("purpose") or product["prices"][0]["purpose"])
+        price = next((x for x in product["prices"] if purpose in (x["purpose"], *x["purpose"].split("-"))), None)
+        if price is None:
+            return None
+        if (cents := e.get("amount_minor")) is not None and int(cents) > 0 and price["amount"] != int(cents) / 100:
+            price["amount"] = int(cents) / 100 if int(cents) % 100 else int(cents) // 100
+            product["lineage"] = {"changed_by": "owner", "why": f"The owner's words: {str(e['text'])[:400]}"}
+            self._change("product", product, f"{key}|price", at)
+            with self.database.write() as db:
+                db.execute("INSERT INTO stated (kind, id, path, at) VALUES ('product',?,?,?) ON CONFLICT (kind, id, path) DO UPDATE SET at = MAX(at, excluded.at)", (product["id"], f"prices.{price['purpose']}.amount", at))
+        return price
+
+    def _sets(self, id: str, at: str, how: dict[str, Any], e: dict[str, Any]) -> str:
+        """The owner changed something. Numbers count at once, the world's own copy is brought up to date, and the pages are read again."""
+        price = self._price(id, at, e)
+        if price is None and e.get("amount_minor") is not None:
+            logger.error("event %s: no product or price of ours fits it", id)
+            self.trace("owner_price_not_placed", key=id, tell=True)
+        kept = {**(how.get("otherwise") or {}), **(self.get("kept") or {}), **{k: e[k] for k in how.get("otherwise") or {} if e.get(k) is not None}}
+        self.set("kept", kept)
+        if price:
+            self.door.before({"before": how.get("then")}, services.minor({**kept, **e, "amount": price["amount"], "key": f"set|{id}"}))
+        old, new = self._pages(), pages.fetch(self.door)
+        fresh = {k: p for k, p in new.items() if p["text"] != old.get(k, {}).get("text")}
+        if fresh:
+            self._proofs(new, at, id)
+            self.set("pages", new)
+            self.set(f"fresh|{id}", fresh)  # a second try sees the same text
+        return "\n\n".join(x for x in (str(e["text"]), pages.words(self.get(f"fresh|{id}") or {})) if x)
+
+    def decisions(self) -> int:
+        """The owner's answers to what waits: those that came back with the question, and those we have to ask for."""
+        with self.database.read() as db:
+            open_ = [(str(r["id"]), t["theirs"] if t else None) for r in db.execute("SELECT id FROM approvals WHERE status = 'waiting' ORDER BY id").fetchall()
+                     for t in [db.execute("SELECT theirs FROM refs WHERE place = 'approvals' AND ours = ?", (str(r["id"]),)).fetchone()]]
+        op, found = self.map["operations"].get("approvals.status"), 0
+        look = bool(op) and time.monotonic() - self.polled.get(-2, float("-inf")) >= op.get("every", 15)
+        if look and open_:
+            self.polled[-2] = time.monotonic()
+        for ours, theirs in open_:
+            choice = self.get(f"decided|{ours}")
+            if choice is None and look and theirs:
+                choice = mapping.read(op, self._try(op, {"id": ours, "their_id": theirs})).get("decision")
+            if choice in ("approve", "refuse"):
+                found += self.op.ingest({"type": "owner_decision", "channel": "console", "key": f"decided|{ours}", "approval": int(ours), "decision": choice})
+        return found
+
+    def _heard(self, person: str | None, text: Any) -> bool:
+        """The same words came by the other way already."""
+        with self.database.read() as db:
+            old = [r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ? AND direction = 'in'", (person,))]
+        words = " ".join(str(text).split()).lower()
+        return any(words in " ".join(t.split()).lower() for t in old)
 
     def _ours(self, place: str, theirs: Any) -> str | None:
         with self.database.read() as db:
@@ -267,18 +394,47 @@ class Run:
             self.polled[n] = time.monotonic()
             rows = mapping.pick(self._try(p), p.get("list") or ".")
             ids = p["id"] if isinstance(p["id"], list) else [p["id"]]
-            found += self.take([{"id": f"poll|{n}|" + "|".join(str(mapping.pick(r, i)) for i in ids), "body": {"kind": p["kind"], "payload": r, "virtual_now": mapping.pick(r, p.get("at"))}}
+            found += self.take([{"id": f"poll|{n}|" + ("|".join(str(mapping.pick(r, i)) for i in ids) if any(mapping.pick(r, i) is not None for i in ids) else services.digest(r)), "body": {"kind": p["kind"], "payload": r, "virtual_now": mapping.pick(r, p.get("at"))}}
                                 for r in rows if isinstance(r, dict)] if isinstance(rows, list) else [])
         return found
 
     def answers(self) -> int:
-        """Answers of the owner's people that came back with the question itself."""
+        """Answers that came back with the question itself."""
+        return self._theirs() + self._peoples()
+
+    def _theirs(self) -> int:
+        """What prospects said to a question put to them. The same words again tell us nothing new."""
         with self.database.read() as db:
-            said = [(r["name"], json.loads(r["body"])) for r in db.execute("SELECT * FROM state WHERE name LIKE 'said|%'").fetchall()]
+            said = [(r["name"], json.loads(r["body"])) for r in db.execute("SELECT * FROM state WHERE name LIKE 'heard|%' ORDER BY rowid").fetchall()]
+        new = sum(self.op.ingest({"type": "reply", "channel": "world", "key": name, "prospect": b["person"], "text": b["text"]}) for name, b in said if not self._heard(b["person"], b["text"]))
+        with self.database.write() as db:
+            db.executemany("DELETE FROM state WHERE name = ?", [(name,) for name, _ in said])
+        return new
+
+    def _peoples(self) -> int:
+        """Answers of the owner's people."""
+        with self.database.read() as db:
+            said = [(r["name"], json.loads(r["body"])) for r in db.execute("SELECT * FROM state WHERE name LIKE 'said|%' ORDER BY rowid").fetchall()]
+        said = self._owners_words(said)
         new = sum(self.op.ingest({"type": "people_answer", "channel": "people", "key": f"answer|{name}", **body}) for name, body in said if body["question"].startswith("question|"))
         with self.database.write() as db:
             db.executemany("DELETE FROM state WHERE name = ?", [(name,) for name, _ in said])
         return new
+
+    def _owners_words(self, said: list[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]]:
+        """What the owner answered becomes entries, read in one go. The map says who the owner is; nobody else's answer is taken this way."""
+        theirs = [(name, b) for name, b in said if b.get("by") and b["question"].startswith("question|")]
+        out = [(name, {k: v for k, v in b.items() if k != "asked"}) for name, b in said]
+        if not theirs:
+            return out
+        source = f"answers|{theirs[0][0]}|{len(theirs)}"
+        try:
+            self.importer.take("\n\n".join(b["text"] for _, b in theirs), source=source, at=self.clock.iso(), plan=False, asked="\n".join(f"{n}. {b['asked']}" for n, (_, b) in enumerate(theirs, 1)))
+        except Unreadable as e:  # then the lead reads them, as it does for everybody else
+            logger.error("the owner's answers could not be read: %s", str(e)[:200])
+            return out
+        read = {name for name, _ in theirs}
+        return [(name, {**b, "read": True} if name in read else b) for name, b in out]
 
     # The work
 
@@ -301,14 +457,22 @@ class Run:
         with self.database.read() as db:
             return db.execute("SELECT 1 FROM events WHERE status IN ('new', 'running') AND arrived = 1 UNION ALL SELECT 1 FROM outbox WHERE status IN ('approved', 'sending') UNION ALL SELECT 1 FROM puts WHERE done = 0 LIMIT 1").fetchone() is not None
 
-    def work(self) -> None:
-        self.op.work()
-        while self.answers():
-            self.op.work()
+    def retry(self) -> None:
+        """When time moves with events only, a send that failed would wait for the next event. So it is tried again after a real pause."""
+        if self.map["clock"] == mapping.LOCAL:
+            with self.database.write() as db:
+                db.execute("UPDATE outbox SET not_before = NULL WHERE attempts > 0 AND status IN ('approved', 'sending')")
+
+    def news(self, rows: list[dict[str, Any]]) -> int:
+        """Everything that came in since we last looked."""
+        self.tick()
+        return self.take(rows) + self.poll() + self.answers() + self.decisions() + self.heartbeat()
 
 
 class Worker:
-    def __init__(self, local: Path, model: Callable[[], Model], *, map_path: Path = mapping.PATH, connect: Callable[..., McpClient] = McpClient, hooks: Any = None, idle_s: float = 1.0):
+    def __init__(self, local: Path, model: Callable[[], Model], *, map_path: Path = mapping.PATH, connect: Callable[..., McpClient] = McpClient, hooks: Any = None, idle_s: float = 1.0,
+                 aside: Callable[[Callable[[], Any]], Any] | None = None):
+        self.aside = aside  # runs a slow question to a person beside the other work; without it everything is done in line
         self.local, self.make_model, self.map_path, self.connect, self.hooks, self.idle_s = local, model, map_path, connect, hooks, idle_s
         self.store, self.stopping = Store(local / DOOR), threading.Event()
         self.run: Run | None = None
@@ -384,31 +548,45 @@ class Worker:
         if self.run is None:
             if self.model is None:
                 self.model = self.make_model()
-            self.run = Run(self.local, session, self.model, m, self.sign, connect=self.connect, hooks=self.hooks)
+            self.run = Run(self.local, session, self.model, m, self.sign, connect=self.connect, hooks=self.hooks, aside=self.aside)
             starts = (self.run.get("starts") or 0) + 1
             self.run.set("starts", starts)
             self.run.trace("started" if starts == 1 else "restarted", number=starts)
             logger.info("run %s: start number %d", session["id"], starts)
         run = self.run
-        for s in stops:
-            run.op.ingest(stop_event(s))
-        for c in console:  # only this machine can write there
-            run.op.ingest({**json.loads(c["body"]), "channel": "console", "key": f"console|{c['seq']}"})
+        self._orders(run, stops, console)
         if run.stopped():
             self.say("stopped")  # events stay with the front door, in order, until the owner's console starts us again
             return False
         self.sign("at work")
-        if len(run.get("ready") or []) < 3:
+        if len(run.get("ready") or []) < STEPS:
             run.begin()
-        run.tick()
-        new = run.take(events) + run.poll() + run.answers()
-        beat_due = run.heartbeat()
-        if new or beat_due or run.waiting() and time.monotonic() - self.last_work >= AGAIN_S:
-            run.work()
+            run.heartbeat()  # the lead starts before the first event moves the clock
+            events = self._session()[1]  # reading the brief takes time, and mail may have come meanwhile
+        new = run.news(events)
+        again = run.waiting() and time.monotonic() - self.last_work >= AGAIN_S
+        if again:
+            run.retry()
+        if new or again:
+            run.op.work(lambda: self._news(run))
             self.last_work = time.monotonic()
             return True
         self.say("waiting for events")
         return False
+
+    def _orders(self, run: Run, stops: list[dict[str, Any]], console: list[dict[str, Any]]) -> None:
+        for s in stops:
+            run.op.ingest(stop_event(s))
+        for c in console:  # only this machine can write there
+            run.op.ingest({**json.loads(c["body"]), "channel": "console", "key": f"console|{c['seq']}"})
+
+    def _news(self, run: Run) -> int:
+        """Asked between two steps of the work. What belongs to a newer session is left for the next turn."""
+        session, events, stops, console = self._session()
+        if session is None or session["id"] != run.id:
+            return 0
+        self._orders(run, stops, console)
+        return 0 if run.stopped() else run.news(events)
 
     def loop(self) -> None:
         while not self.stopping.is_set():

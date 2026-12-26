@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 from helpers import loaded
 
-from operator_agent import claims, prices, signals
+from operator_agent import claims, pilots, prices, signals
 from operator_agent.evals.results import RESULTS
 from operator_agent.redact import redact, scrub
 from operator_agent.registry import store
@@ -100,6 +100,7 @@ def test_a_promise_and_the_owners_name_are_seen():
     assert claims.poses_as_owner("Hi, I am Selam.", owner) and claims.poses_as_owner("See you soon.\nSelam", owner)
     assert claims.poses_as_owner("See you soon.\n\nSelam, operator agent for the harness", owner) and claims.poses_as_owner("See you.\nBest regards, Selam", owner)
     assert not claims.poses_as_owner("I am Selam's operator agent.", owner) and not claims.poses_as_owner("Thanks.\nSelam, the owner, will decide.", owner)
+    assert not claims.poses_as_owner("Thanks.\nOperator agent, Selam", owner)  # it says who writes, and for whom
     assert claims.sign(claims.sign("Hi", owner), owner) == "Hi\n\nOperator agent for X"
 
 
@@ -170,3 +171,83 @@ def test_an_open_request_is_told_apart_from_a_grant(text, still):
 ])
 def test_a_plain_no_to_a_reduction_offers_nothing(text, no):
     assert claims.refuses(text) is no
+
+
+def test_an_offer_to_change_something_on_their_word_is_no_promise():
+    assert not claims.promises("If that time does not suit you, tell me and I will change it.")
+    assert not claims.promises("If you want to cancel it, tell me and I will pass that on.") and claims.promises("I will pass it on tomorrow.")
+    assert claims.promises("Tell me your size and I will send the report.") and claims.promises("I will change it tomorrow.")
+
+
+def test_a_sentence_in_the_words_of_our_entries_is_english():
+    ours = "Verified Change Delivery. SOC 2 Type I report (cloud multi-tenant SaaS)"
+    assert not claims.other_language("Verified Change Delivery runs as a cloud multi-tenant SaaS.", ours)
+    assert claims.other_language("Verified Change Delivery entrega todos los cambios verificados cada semana.", ours)
+
+
+def test_a_signature_that_ends_in_a_dot_gets_no_second_one():
+    owner = {"name": "X Inc.", "voice": {"signature": "Operator agent for X Inc."}}
+    assert claims.sign("Hi.\n\nOperator agent for X Inc..", owner) == "Hi.\n\nOperator agent for X Inc."
+
+
+@pytest.mark.parametrize("text, backed", [
+    ("Night Checks deploys to your own data centre.", False), ("Night Checks writes your marketing copy.", False), ("It deploys to your own data centre.", False),
+    ("Night Checks gates every change with automated tests.", True), ("You asked for Night Checks for week two.", True), ("Is Night Checks something you would try?", True)])
+def test_a_sentence_that_begins_with_the_products_name_is_a_claim_too(text, backed):
+    product = {"id": "p", "name": "Night Checks", "delivers": "Tests run at night.", "for_whom": "Teams.", "lead_time": "2 days", "terms": [], "objections": [], "prices": [], "fit_signs": [], "known_gaps": [], "does_not": [],
+               "evidence": [{"id": "e", "claim": "Automated tests gate every change.", "measured": "", "limits": ""}]}
+    assert (claims.check(text, [], [product]).wrong == []) is backed
+
+
+@pytest.mark.parametrize("asked, reply, needed", [
+    ("Do you support air-gapped on-prem?", "No, we do not offer on-prem air-gapped deployment.", True), ("We need an on-prem installation.", "We do not offer on-prem.", True),
+    ("We do not need on-prem.", "Good, we do not offer on-prem.", False), ("What does the pilot cost?", "We do not offer on-prem.", False), ("Do you support air-gapped on-prem?", "Let me ask the owner.", False)])
+def test_a_request_we_say_no_to_is_seen(asked, reply, needed):
+    product = {"does_not": [{"id": "x", "text": "No on-prem air-gapped deployment or 99.99% SLA."}]}
+    assert (claims.refused_need([asked], reply, [product]) is not None) is needed
+
+
+@pytest.mark.parametrize("text, used", [
+    ("Night Checks gates every change, and each change keeps the actor in a signed log.", ["log", "tests"]),
+    ("Night Checks gates every change with automated tests, and it deploys to your own data centre.", None),
+    ("Every change is gated by automated tests, with 99% fewer bugs in production.", None), ("Each change is reviewed by a human expert.", None)])
+def test_a_sentence_that_joins_two_things_needs_support_for_both(text, used):
+    product = {"id": "p", "name": "Night Checks", "delivers": "Tests run at night.", "for_whom": "Teams.", "lead_time": "2 days", "terms": [], "objections": [], "prices": [], "fit_signs": [], "known_gaps": [], "does_not": [],
+               "evidence": [{"id": "tests", "claim": "Automated tests gate every change.", "measured": "", "limits": ""}, {"id": "log", "claim": "A signed log keeps the actor of each change.", "measured": "", "limits": ""}]}
+    found = claims.check(text, [], [product])
+    assert found.wrong if used is None else (found.wrong, found.used) == ([], used)
+
+
+@pytest.mark.parametrize("text, said", [("I have placed the order for you.", True), ("Your order is confirmed.", True), ("The pilot order has been submitted.", True), ("I have sent your order for the pilot.", True), ("Order placed!", True), ("I've placed your pilot order.", True),
+                                        ("I have placed your order at 4000 USD, and I can cancel it if you tell me.", True), ("I am placing your order now.", False), ("Your order is being placed.", False), ("The order is not placed yet.", False), ("No order is confirmed yet, so treat it as being placed.", False), ("You will hear from me once the order is placed.", False), ("Is the order confirmed on your side?", False)])
+def test_an_order_is_placed_only_when_it_is(text, said):
+    assert bool(claims.says_placed(text)) == said
+
+
+def test_an_offer_to_note_a_change_is_no_promise():
+    assert not claims.promises("If you want to change or cancel the order, tell me and I will note it.") and claims.promises("Tell me and I will note it and send you a plan on Friday.") == []  # known limit: judged by its first half
+
+
+@pytest.mark.parametrize("text, fine", [
+    ("It is being placed now.", True), ("The week-2 start is still open: it is waiting for confirmation from our Ops Lead.", True), ("It is open.", True), ("Our order is pending.", True),
+    ("It is open source.", False), ("It runs in your own cloud while the start is still open.", False), ("It deploys to every region, and your order is being placed.", False)])
+def test_how_far_their_order_is_needs_no_evidence(text, fine):
+    product = {"id": "x", "name": "Harness", "delivers": "A reviewed change.", "for_whom": "Teams.", "lead_time": "not stated", "terms": [], "objections": [], "prices": [], "evidence": [], "known_gaps": [], "does_not": [], "fit_signs": []}
+    assert (not claims.check(text, [], [product]).wrong) is fine
+
+
+@pytest.mark.parametrize("asked, found", [("Just need an honest yes or no on air-gapped on-prem support?", True), ("At 09:00: Checking whether Night Harness supports on-prem air-gapped deployments?", True), ("Who can host it for us?", False), ("Do you support single sign-on?", False)])
+def test_a_need_we_refuse_is_known_in_other_words(asked, found):
+    products = [{"name": "Night Harness", "does_not": [{"id": "x", "text": "We do not offer FedRAMP, on-prem air-gapped deployment, or 99.99% SLA."}]}]
+    assert bool(claims.refused_need([asked], "No, Night Harness does not support on-prem air-gapped deployments.", products)) is found
+
+
+@pytest.mark.parametrize("text, fine", [("Which day in week 2 would suit you best?", True), ("What is the best day for you?", True), ("Which start works best for your team?", True), ("Did you know we are the best?", False), ("Would you like the best product, guaranteed?", False), ("Our product suits you best.", False)])
+def test_asking_what_they_prefer_claims_nothing(text, fine):
+    product = {"id": "p", "name": "Night Harness", "delivers": "A tested release.", "for_whom": "Teams.", "lead_time": "a week", "terms": [], "objections": [], "prices": [], "evidence": [], "known_gaps": [], "does_not": [], "fit_signs": []}
+    assert (not claims.check(text, [], [product]).wrong) is fine
+
+
+@pytest.mark.parametrize("text, old", [("Your company already has an order in work on our side.", True), ("I have not placed a second one.", True), ("I am placing your order for the pilot at 4000 USD.", False), ("We already have your address.", False)])
+def test_a_new_order_is_not_spoken_of_as_an_old_one(text, old):
+    assert bool(pilots.as_old(text)) is old

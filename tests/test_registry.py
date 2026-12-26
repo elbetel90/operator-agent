@@ -27,8 +27,8 @@ def test_the_seeds_cover_what_the_requirements_ask(db):
     assert kinds >= {"contact", "frequency", "opt_out", "quote_price", "offer_discount", "submit_order"}
     owner = entries(db, "owner")[0]
     assert owner["goal"]["target"] == 5 and len(owner["goal"]["counts_when"]) == 4
-    assert {a["id"] for a in entries(db, "agent") if not a.get("abstract")} == {"lead", "research", "outreach", "conversation", "pilot"}
-    assert len({json.dumps(a["context_recipe"]) for a in entries(db, "agent")}) == 6
+    assert {a["id"] for a in entries(db, "agent") if not a.get("abstract")} == {"lead", "research", "outreach", "conversation", "pilot", "publisher"}
+    assert len({json.dumps(a["context_recipe"]) for a in entries(db, "agent")}) == 7
 
 
 def test_every_harness_claim_and_gap_points_to_a_pinned_file(db):

@@ -155,3 +155,27 @@ def test_a_limit_in_everyday_words_is_held_by_code(tmp_path):
     assert entry(database, "rule", "limit")["check"] == {"kind": "frequency", "max": 2, "per": "7d", "counts": "started_by_us", "slow_down_per": "7d"}
     note = traces(database, "owner_text_read")[0]
     assert note["tell"] and note["assumed"] == ["rule kind: the agents read it, but no code holds it"]
+
+
+def test_a_correction_changes_only_what_was_refused():
+    from operator_agent.importer import Importer
+    one, two, new = ({"kind": "rule", "id": i, "set": {"text": t}, "quotes": ["q"]} for i, t in (("a", "1"), ("b", "1"), ("b", "2")))
+    offered = [{"product": "p", "quote": "q"}]
+    assert Importer._joined({"offered": offered, "changes": [one, two]}, {"offered": [], "changes": [new]}) == {"offered": offered, "changes": [one, new]}
+
+
+@pytest.mark.parametrize("by_path", [False, True])  # our own instructions ask for one path for each new item
+def test_a_short_brief_is_enough_to_sell_from(tmp_path, by_path):
+    """As a model really wrote it on 25 December: the prices as a map, and nothing about who it is for, because the brief does not say."""
+    text = "GOAL: Grow calls.\nPRODUCTS:\n  - alpha: Checked Delivery (spec in, tested release out). Pilot price: $4,000. Full quarterly plan: $18,000."
+    line = "alpha: Checked Delivery (spec in, tested release out). Pilot price: $4,000. Full quarterly plan: $18,000."
+    price = lambda n, words: {"purpose": n, "amount": {"pilot": 4000, "quarterly-plan": 18000}[n], "currency": "USD", "unit": n, "words": words}  # noqa: E731
+    answer = {"offered": [{"product": "alpha", "quote": "alpha: Checked Delivery"}], "changes": [{"kind": "product", "id": "alpha", "quotes": [line], "set": {
+        "name": "Checked Delivery", "delivers": "Spec in, tested release out.", "prices": {"pilot": price("pilot", ["pilot"]), "quarterly-plan": price("quarterly-plan", ["quarterly plan"])}}}]}
+    if by_path:
+        put = answer["changes"][0]["set"]
+        put |= {f"prices.{k}": v for k, v in put.pop("prices").items()}
+    database, model = reader(tmp_path, answer, text=text, client="Someone New")
+    product, note = entry(database, "product", "alpha"), traces(database, "owner_text_read")[0]
+    assert len(model.seen) == 1 and [p["amount"] for p in product["prices"]] == [4000, 18000] and product["status"] == "live"
+    assert {"alpha: for whom not stated", "alpha: fit signs not stated"} <= set(note["assumed"]) and note["tell"]

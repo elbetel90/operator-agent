@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import memory, signals
+from . import claims, memory, signals
 from .clock import parse_duration, parse_time
 from .registry import store
 
@@ -15,6 +15,7 @@ STARTED = ("first_message", "follow_up", "update")  # messages we start; a reply
 MESSAGES = (*STARTED, "reply")
 OPEN_STAGES = ("found", "qualified", "contacted", "in_conversation", "referred")  # we still have a next step to take
 DONE = ("call_booked", "pilot_agreed", "pilot_ordered")  # a message from them does not undo these
+KEPT = (*DONE, "handed_to_owner")
 OPT_OUT, DECLINE, FREQUENCY, CONTACT = "opt_out_check", "decline_check", "frequency_check", "contact_check"
 
 
@@ -120,6 +121,7 @@ def _end(db: sqlite3.Connection, person: str, stage: str, at: str) -> None:
 def record_optout(db: sqlite3.Connection, person: str, source: str, at: str) -> None:
     if not memory.current(db, "prospect", ("optout",), (person,)):
         memory.add(db, scope="prospect", subject=person, kind="optout", content="asked us to stop writing", source=source, at=at, confidence="stated")
+    db.execute("INSERT OR IGNORE INTO pipeline (person, company, stage, updated_at) VALUES (?,?,'opted_out',?)", (person, person.split("/")[0], at))  # the board has to show it, also for somebody we never wrote to
     _end(db, person, "opted_out", at)
 
 
@@ -171,10 +173,23 @@ def record_handoff(db: sqlite3.Connection, person: str, at: str) -> None:
     _end(db, person, "handed_to_owner", at)
 
 
+def handed_already(db: sqlite3.Connection, person: str | None, reason: str) -> bool:
+    """The owner has this person, for the same reason. A new reason is news."""
+    row = db.execute("SELECT stage FROM pipeline WHERE person = ?", (person,)).fetchone()
+    if row is None or row["stage"] != "handed_to_owner":
+        return False
+    old = db.execute("SELECT json_extract(args, '$.reason') AS reason FROM actions WHERE tool = 'handoff_owner' AND person = ? AND status = 'applied'", (person,)).fetchall()
+    return any(claims.same_thing(reason, r["reason"] or "", 0.5) for r in old)
+
+
 def wrote_to_us(db: sqlite3.Connection, person: str, at: str) -> None:
-    """A message reopens a prospect who went quiet or said no, and ends the planned follow-ups. Whoever writes first gets a record."""
+    """A message reopens a prospect who went quiet or said no, and ends the planned follow-ups. Whoever writes first gets a record.
+
+    Somebody the owner has taken over stays with the owner, also when we answer them."""
     company = person.split("/")[0]
     known = db.execute("SELECT product FROM pipeline WHERE company = ? AND product IS NOT NULL ORDER BY updated_at DESC", (company,)).fetchone()
-    db.execute("INSERT OR IGNORE INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,?,'found',?)", (person, company, known["product"] if known else None, at))
+    live = [p["id"] for p in store.entries(db, "product") if p["status"] == "live"]
+    product = known["product"] if known else live[0] if len(live) == 1 else None  # with one product on sale it can only be about that one
+    db.execute("INSERT OR IGNORE INTO pipeline (person, company, product, stage, updated_at) VALUES (?,?,?,'found',?)", (person, company, product, at))
     db.execute(f"UPDATE pipeline SET next_step = 'answer', next_at = NULL, follow_ups = 0, updated_at = ?, stage = 'in_conversation' "
-               f"WHERE person = ? AND stage NOT IN ({','.join('?' * len(DONE))})", (at, person, *DONE))
+               f"WHERE person = ? AND stage NOT IN ({','.join('?' * len(KEPT))})", (at, person, *KEPT))

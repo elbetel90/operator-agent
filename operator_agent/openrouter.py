@@ -21,6 +21,7 @@ from .model import Answer, ModelError, estimate_tokens
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "https://openrouter.ai/api/v1/chat/completions"
+KEY_URL = "https://openrouter.ai/api/v1/key"
 KEY_NAME = "OPENROUTER_API_KEY"
 TRIES = 3
 AGAIN = {408, 429, 500, 502, 503, 504, 529}
@@ -98,7 +99,7 @@ class OpenRouter:
                 time.sleep(self.wait_s * n)
             id = self.spend.reserve(t["model"], most)
             try:
-                response = self._http.post(URL, json=body)
+                response = self._ask(body, t.get("seconds", 90))
             except httpx.ConnectError:
                 self.spend.settle(id, 0.0)  # it never arrived
                 why = "cannot connect"
@@ -118,6 +119,27 @@ class OpenRouter:
             if not again:
                 break
         raise ModelError(why)
+
+    def credit(self) -> float | None:
+        """What the key itself may still spend, in USD. None when it has no limit of its own. Our ledger cannot know this."""
+        try:
+            response = self._http.get(KEY_URL, timeout=20)
+            if response.status_code != 200:
+                raise ModelError(f"HTTP {response.status_code}")
+            left = response.json()["data"]["limit_remaining"]
+            return None if left is None else float(left)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            raise ModelError(type(e).__name__) from None
+
+    def _ask(self, body: dict[str, Any], seconds: float) -> httpx.Response:
+        """One request with a limit on the whole of it: a server that keeps the line open without an answer would hold up all other work."""
+        end, parts = time.monotonic() + seconds, []
+        with self._http.stream("POST", URL, json=body, timeout=httpx.Timeout(seconds, connect=10)) as r:
+            for part in r.iter_bytes():
+                parts.append(part)
+                if time.monotonic() > end:
+                    raise httpx.ReadTimeout("no whole answer in time")
+            return httpx.Response(r.status_code, content=b"".join(parts))
 
     def _read(self, response: httpx.Response, id: int, model: str) -> tuple[Answer | None, str, bool]:
         """The answer, or why there is none and whether another try may help."""

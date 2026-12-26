@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from . import memory, research
+from . import memory, policy, research
 from .clock import VirtualClock, parse_time
 from .db import Database
 from .registry import store
@@ -68,10 +68,51 @@ def _names_slot(text: str, t: datetime) -> bool:
     return bool(re.search(day, text, re.I) and re.search(hour, text, re.I))
 
 
+_WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|have an?|jump on|ready for)\b[^.?!]*\b(?:call|meeting|demo)\b", re.I)
+_NO = re.compile(r"\b(?:not|no|never|don't|cannot|can't|won't|if|unless|before)\b|\?", re.I)
+
+
+_POLITE = re.compile(r"\b(?:can|could|shall|may) (?:we|you|I)\b", re.I)
+_A_TIME = re.compile(r"\d(?::\d\d|\s?(?:am|pm)\b)|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:today|tomorrow|tonight|next|this) ?(?:morning|afternoon|evening|week)?\b|\d{4}-\d\d-\d\d", re.I)
+
+
+def _asks_for_a_call(words: str) -> bool:
+    said_no = _NO.sub(lambda m: "" if m[0] == "?" and _POLITE.search(words) else m[0], words)
+    return bool(_WANTS_CALL.search(words)) and not _NO.search(said_no)
+
+
+def owed(db: sqlite3.Connection, person: str | None, company: str | None, now: datetime) -> str | None:
+    """The slot to book now: they asked for a call, named no time, and the owner lets us take the first free one."""
+    if not first_words(db, "book_first_free") or db.execute(f"SELECT 1 FROM outbox WHERE kind = 'call' AND company = ? AND status IN {LIVE}", (company,)).fetchone():
+        return None
+    said_now = [s for t in unanswered(db, person) for s in re.split(r"(?<=[.!?])\s+|\n+", t)]
+    open_ = free(db, now)
+    return open_[0] if open_ and any(_asks_for_a_call(s) and not _A_TIME.search(s) for s in said_now) else None
+
+
+def first_words(db: sqlite3.Connection, name: str) -> bool:
+    """Whether the owner lets us act on a plain request at once. A rule has to name it; without one we ask the person first."""
+    return policy.tier(db, [name]) in ("act", "act_and_tell")
+
+
 def standing(db: sqlite3.Connection, person: str | None) -> str | None:
     """The state of the person's call: "sent" once it is booked, another state while it is not settled, or None."""
     row = db.execute(f"SELECT status FROM outbox WHERE kind = 'call' AND person = ? AND status IN {LIVE} ORDER BY id DESC LIMIT 1", (person,)).fetchone()
     return row["status"] if row else None
+
+
+def slot_of(db: sqlite3.Connection, person: str | None) -> str | None:
+    """The time of their call, while it stands."""
+    row = db.execute(f"SELECT body FROM outbox WHERE kind = 'call' AND person = ? AND status IN {LIVE} ORDER BY id DESC LIMIT 1", (person,)).fetchone()
+    return json.loads(row["body"])["slot"] if row else None
+
+
+def untold(db: sqlite3.Connection, person: str | None, text: str) -> str | None:
+    """The time of a call that nobody has named to them yet, and that this text leaves out."""
+    slot = slot_of(db, person)
+    if slot is None or any(_names_slot(t, parse_time(slot)) for t in [text, *(r["text"] for r in db.execute("SELECT text FROM messages WHERE person = ?", (person,)))]):
+        return None
+    return say(slot)
 
 
 def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, company: str | None, now: datetime) -> str | None:
@@ -85,13 +126,16 @@ def problem(db: sqlite3.Connection, args: dict[str, Any], person: str | None, co
         return f"{args['slot']} is not one of the free slots"
     if not said(db, person, args["their_words"]):
         return "their_words must be copied from the message you are answering"
+    if first_words(db, "book_first_free") and _iso(slot) == free(db, now)[0] and _asks_for_a_call(args["their_words"]):
+        return None  # they asked for a call and named no time
     if not any(_names_slot(r["text"], slot) for r in db.execute("SELECT text FROM messages WHERE person = ?", (person,))):
         return "this time was never named in the conversation: offer it first and book it once they agree"
     return None
 
 
 def booked(db: sqlite3.Connection, row: sqlite3.Row, at: str) -> None:
-    db.execute("UPDATE pipeline SET stage = 'call_booked', next_step = 'call', next_at = ?, updated_at = ? WHERE person = ? AND stage NOT LIKE 'pilot_%'", (json.loads(row["body"])["slot"], at, row["person"]))
+    """The call stands. It takes nobody back from the owner, and undoes no opt-out, that came while it was on its way."""
+    db.execute("UPDATE pipeline SET stage = 'call_booked', next_step = 'call', next_at = ?, updated_at = ? WHERE person = ? AND stage NOT LIKE 'pilot_%' AND stage NOT IN ('handed_to_owner', 'opted_out')", (json.loads(row["body"])["slot"], at, row["person"]))
 
 
 # What they told us that decides whether the call counts
@@ -126,6 +170,13 @@ def _conditions(db: sqlite3.Connection, person: str, company: str) -> dict[str, 
     signs = {s: told.get(s, True) for s in decided.get("signs_met", [])} | {s: v for s, v in told.items() if s != "decides"}
     return {"fits": bool(decided.get("fit")) and any(v for s, v in signs.items() if s != "budget") and all(v for s, v in signs.items() if s != "budget"),
             "budget": signs.get("budget", False), "decider": told.get("decides", listed), "booked": True}
+
+
+def never_asked(db: sqlite3.Connection, person: str | None, company: str | None) -> bool:
+    """There is something we do not know about them, no message of ours has asked them anything, and a rule of the owner wants us to."""
+    if not person or db.execute("SELECT 1 FROM outbox WHERE person = ? AND status IN ('sent', 'sending', 'approved', 'waiting') AND text LIKE '%?%'", (person,)).fetchone():
+        return False
+    return first_words(db, "ask_in_first_answer") and not all(_conditions(db, person, company or person.split("/")[0]).values())
 
 
 def counted(db: sqlite3.Connection) -> list[dict[str, Any]]:

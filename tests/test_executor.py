@@ -187,6 +187,18 @@ def test_a_long_model_outage_loses_no_message(tmp_path):
     assert run.work() == 1 and not traces(run.database, "failed")
 
 
+def test_the_owner_hears_once_of_each_model_outage(tmp_path):
+    run, _, clock = system(tmp_path, [*[ModelError("HTTP 403")] * 6, nothing(), *[ModelError("HTTP 403")] * 2])
+    run.ingest(REPLY)
+    for n in range(4):
+        run.work()
+        clock.advance_to(clock.at(f"t+{n + 1}h"))
+    assert [(t["tell"], "HTTP 403" in t["reason"]) for t in traces(run.database, "model_unreachable")] == [(True, True)]
+    run.ingest({**REPLY, "key": "r2"})
+    run.work()
+    assert len(traces(run.database, "model_unreachable")) == 2
+
+
 def test_the_backup_model_finishes_the_step(tmp_path):
     run, model, _ = system(tmp_path, [ModelError("HTTP 503"), nothing(), nothing()])
     run.ingest(REPLY)

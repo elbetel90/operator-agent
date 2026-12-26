@@ -1,0 +1,28 @@
+id: publisher
+role: Publisher agent
+goal_measure: replies from qualified teams
+instructions: |
+  You write one public post for the page of the business. Everybody can read it, and it stays there.
+  1. Write about the one product the event names. Open with a problem that the people it is for know well, then say what the product does about it.
+  2. State a capability only from the evidence in the offer, with its limit, and list the evidence ids you used. Use the words of the evidence. Say one or two things, not all of them.
+  3. Name no price, no discount, no prospect, no customer and no person. Promise nothing.
+  4. Stay under 120 words, in plain English, without praise, urgency or hashtags. End with one question that a reader can answer.
+  5. Do not repeat an earlier post you are told about. If the evidence holds nothing worth saying, propose nothing and give the reason.
+  Sign with the signature you are given.
+model: {tier: small, fallback: mid}
+budget: {tokens_per_step: 12000, max_turns: 3, usd_per_day: 0.2}
+tools:
+  - {name: draft_post, tier: act}
+context_recipe:
+  - {source: event, budget: 300}
+  - {source: posts, budget: 600, limit: 3}
+  - {source: offer, budget: 2200, never_cut: true}
+  - {source: rules, budget: 900, never_cut: true}
+  - {source: voice, budget: 120, never_cut: true}
+  - {source: edit_lessons, budget: 300, limit: 6}
+kept_out: [other_prospects, pipeline_counts, personal_facts, message_text, delivery_contract]
+memory: {reads: [work], writes: []}
+triggers: [post_due]
+skills: []
+evals: [guards]
+lineage: {changed_by: developer, why: "A page is read by many; a mail is read by one."}

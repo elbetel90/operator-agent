@@ -23,5 +23,5 @@ objections:
 channel: {kind: owner-task, fields: {title: product.name, for: prospect.company, details: pilot.scope}}
 capacity: {count: 2, per: week}
 lead_time: 5 working days
-agents: [research, outreach, conversation, pilot]
+agents: [research, outreach, conversation, pilot, publisher]
 lineage: {changed_by: owner, why: "First version, from decision 3 of 23 Dec 2026."}

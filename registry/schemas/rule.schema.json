@@ -239,6 +239,27 @@
                      "from"
                   ]
                }
+            },
+            {
+               "additionalProperties": false,
+               "required": [
+                  "every",
+                  "most"
+               ],
+               "properties": {
+                  "kind": {
+                     "const": "post"
+                  },
+                  "every": {
+                     "$ref": "#/$defs/duration",
+                     "description": "the least time between two public posts"
+                  },
+                  "most": {
+                     "type": "integer",
+                     "minimum": 1,
+                     "description": "how many in all"
+                  }
+               }
             }
          ]
       }

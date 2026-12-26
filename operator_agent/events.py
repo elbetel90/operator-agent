@@ -13,6 +13,14 @@ from .registry.store import entries
 FALLBACK = "*"
 
 
+SOMEBODY_WAITS = ("reply", "owner_answer", "pilot_agreed", "order_status", "commitment_due")  # a person who wrote to us or ordered
+
+
+def is_urgent(kind: str, redraft_of: str | None = None) -> bool:
+    """Whoever wrote to us comes before the messages we start, our posts and our plans."""
+    return kind in SOMEBODY_WAITS or kind == "redraft" and redraft_of in ("reply", "update")
+
+
 def event_key(event: dict[str, Any]) -> str:
     """The service's own id when there is one. Otherwise sender, time and content, so two real
     messages with the same words stay two events."""

@@ -14,7 +14,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from . import actions, calls, context, control, events, leases, memory, policy, prices, signals, traces
+from . import actions, calls, claims, context, control, events, lead, leases, memory, people, pilots, policy, prices, signals, traces
 from .clock import VirtualClock
 from .db import Database
 from .model import Model, ModelError, estimate_tokens
@@ -27,14 +27,16 @@ from .registry import store
 MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=30)
 RETRY = timedelta(minutes=5)
+HEARD = "heard|"  # the key of an answer to a question we put to them
 JOINED = object()  # the event was folded into the person's next message
 WRITABLE = {"prospect": ("fact", "preference", "summary"), "work": ("lesson",)}  # the rest has its own tool
 
+MOST_ACTIONS = 20  # a first round of questions to the owner's people is the longest answer there is
 _OUTPUT = Draft202012Validator({
     "type": "object", "additionalProperties": False, "required": ["actions", "reason"],
     "properties": {
         "reason": {"type": "string", "minLength": 1},
-        "actions": {"type": "array", "maxItems": 10, "items": {
+        "actions": {"type": "array", "maxItems": MOST_ACTIONS, "items": {
             "type": "object", "additionalProperties": False, "required": ["tool", "args"],
             "properties": {"tool": {"type": "string"}, "args": {"type": "object"}}}},
         "memory_writes": {"type": "array", "maxItems": 20, "items": {
@@ -76,7 +78,11 @@ def _parse(text: str) -> tuple[dict[str, Any] | None, str | None]:
     except ValueError:
         return None, "not JSON"
     error = next(_OUTPUT.iter_errors(output), None)
-    return (None, error.message[:200]) if error else (output, None)
+    if error is None:
+        return output, None
+    said = error.message if len(error.message) <= 200 else f"... {error.message[-160:]}"  # the message begins with the value itself, and says what is wrong with it at the end
+    limit = f" (at most {error.validator_value})" if error.validator in ("maxItems", "maxLength") else ""
+    return None, f"{'/'.join(map(str, error.path)) or 'the answer'}: {said}{limit}"
 
 
 def _bad_args(output: dict[str, Any]) -> str | None:
@@ -85,6 +91,17 @@ def _bad_args(output: dict[str, Any]) -> str | None:
         if error:
             return f"{a['tool']}: {'/'.join(map(str, error.path)) or 'args'}: {error.message[:150]}"
     return None
+
+
+def _said_no(db: sqlite3.Connection, tool: str, person: str | None) -> str | None:
+    """The owner's reason, when they refused this action for this person and the person has not written since."""
+    if not person:
+        return None
+    last = db.execute("SELECT a.status, a.note, a.decided_at FROM approvals a JOIN outbox o ON o.id = a.outbox WHERE o.person = ? AND o.kind = ? ORDER BY a.id DESC LIMIT 1", (person, tool)).fetchone()
+    if last is None or last["status"] != "refused":
+        return None
+    heard = db.execute("SELECT 1 FROM messages WHERE person = ? AND direction = 'in' AND at > ?", (person, last["decided_at"])).fetchone()
+    return None if heard else last["note"] or ""
 
 
 class Executor:
@@ -101,18 +118,24 @@ class Executor:
         with self.database.write() as db:
             return db.execute("UPDATE events SET status = 'new' WHERE status = 'running'").rowcount
 
-    def work(self) -> int:
-        """Run each waiting event at most once, in the order they arrived for each company."""
+    def work(self, urgent: bool | None = None, most: int | None = None, failed: set[int] | None = None) -> int:
+        """Run waiting events, each at most once, in the order they arrived for each company. `urgent` picks the people who wait for us,
+        or the rest. `failed` remembers across calls what could not be done now."""
         with self.database.read() as db:
             waiting = [(r["seq"], r["company"]) for r in db.execute(
-                "SELECT seq, company FROM events WHERE status = 'new' AND arrived = 1 AND (not_before IS NULL OR not_before <= ?) ORDER BY seq", (self.clock.iso(),))]
+                "SELECT seq, company, type, json_extract(body, '$.kind') AS kind FROM events WHERE status = 'new' AND arrived = 1 AND (not_before IS NULL OR not_before <= ?) ORDER BY seq", (self.clock.iso(),))
+                if urgent is None or events.is_urgent(r["type"], r["kind"]) == urgent]
+        failed = set() if failed is None else failed
         done, behind = 0, set()
         for seq, company in waiting:
-            if company in behind and company is not None:
+            if seq in failed or company in behind and company is not None:
                 continue
             if self.step(seq):
                 done += 1
+                if most and done >= most:
+                    break
             else:
+                failed.add(seq)
                 behind.add(company)
         return done
 
@@ -182,7 +205,7 @@ class Executor:
             if problem:
                 prompt += f"\n\nYour last answer was refused: {problem}. Send the JSON object again."
                 continue
-            if (bad := _bad_args(output) or self._against_records(output, row)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
+            if (bad := _bad_args(output) or self._against_records(output, row) or self._left_out(agent, output, row)) and used["calls"] < agent["budget"]["max_turns"]:  # on the last turn only the bad action is dropped
                 prompt += f"\n\nYour last answer was refused: {bad}. Send the whole JSON object again."
                 continue
             new = [s for s in output.get("read_skills", []) if s in agent["skills"] and s not in read]
@@ -198,7 +221,64 @@ class Executor:
         with self.database.read() as db:
             return next((f"{a['tool']}: {why}" for a in output["actions"] if a["tool"] in TOOLS and (why := self._problem(db, a, row, output))), None)
 
+    def _left_out(self, agent: dict[str, Any], output: dict[str, Any], row: sqlite3.Row) -> str | None:
+        """What they plainly asked for, the owner lets us do at once, and the answer forgot."""
+        done, may = {a["tool"] for a in output["actions"]}, {t["name"] for t in agent["tools"]}
+        if row["type"] == "redraft" and not output.get("read_skills"):
+            return self._lost(output, row)
+        if row["type"] != "reply" or output.get("read_skills") or done & set(actions.FIRST):
+            return None
+        out = []
+        with self.database.read() as db:
+            if "book_call" in may - done and (slot := calls.owed(db, row["person"], row["company"], self.clock.now())):
+                out.append(f"they asked for a call and named no time: use book_call with slot {slot}, which is {calls.say(slot)}, and tell them that time")
+            if "agree_pilot" in may - done and (words := pilots.owed(db, row["person"], row["company"], self.clock.now())):
+                out.append(f"they placed an order: use agree_pilot with their_words {json.dumps(words)}, and name the price")
+            if "handoff_owner" in may - done and (words := self._refused(db, output, row)):
+                out.append(f"they ask for {json.dumps(words)}, which we do not offer, and the owner wants to hear of it: use handoff_owner too, with that as the business reason")
+            reply = " ".join(str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply")
+            if reply and "?" not in reply and "handoff_owner" not in done and calls.never_asked(db, row["person"], row["company"]):
+                out.append("we have not asked them anything yet: end the reply with one short question about the first thing that is not known yet")
+            if reply and "agree_pilot" in done and calls.never_asked(db, row["person"], row["company"]) and (question := pilots.start_unasked(db, row["person"], reply)):
+                out.append(f"they order and have named no exact day: the one question of the reply has to be understood without the rest, so ask exactly this, and leave any other question for later: {json.dumps(question)}")
+        return "; ".join(out) or None
+
+    def _lost(self, output: dict[str, Any], row: sqlite3.Row) -> str | None:
+        """What a first answer to an order has to hold, and its rewrite dropped."""
+        reply = " ".join(str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply")
+        if not reply or json.loads(row["body"]).get("kind") != "reply":
+            return None
+        with self.database.read() as db:
+            if not pilots.just_taken(db, row["person"], row["company"]):
+                return None
+            out = [f"they have one order, the one they place with the message you answer: leave out {json.dumps(s)}, and say that this order is being placed" for s in pilots.as_old(reply)]
+            if calls.never_asked(db, row["person"], row["company"]) and (question := pilots.start_unasked(db, row["person"], reply if "?" in reply else f"{reply} ?")):
+                out.append(f"they order and have named no exact day: the one question of the reply has to be understood without the rest, so ask exactly this, and leave any other question for later: {json.dumps(question)}")
+        return "; ".join(out) or None
+
+    @staticmethod
+    def _refused(db: sqlite3.Connection, output: dict[str, Any], row: sqlite3.Row) -> str | None:
+        """What they ask for and the answer says no to, when a rule of the owner names this and the owner does not have them already."""
+        lead = db.execute("SELECT stage, product FROM pipeline WHERE person = ?", (row["person"],)).fetchone()
+        if not calls.first_words(db, "hand_over_refused_request") or lead and lead["stage"] == "handed_to_owner":
+            return None
+        live = [p for p in store.entries(db, "product") if p["status"] == "live"]
+        reply = " ".join(str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply")
+        return claims.refused_need(calls.unanswered(db, row["person"]), reply, [p for p in live if lead and p["id"] == lead["product"]] or live)
+
     def _problem(self, db: sqlite3.Connection, action: dict[str, Any], row: sqlite3.Row, output: dict[str, Any]) -> str | None:
+        if action["tool"] == "draft_reply" and row["type"] == "reply" and pilots.nothing_open(db, row["person"], row["company"]):
+            return "their order is in work, their call is booked, we have answered, and this message asks for nothing new: keep what they said, and write nothing. They hear from us when there is news of the order"
+        if action["tool"] == "draft_reply" and row["type"] == "reply" and row["key"].startswith(HEARD) and pilots.answered_before(db, row["person"]):
+            return "our last message said no to this, and the owner has it: write nothing, because the same answer again only repeats it"
+        if action["tool"] == "agree_pilot" and row["type"] == "redraft" and pilots.just_taken(db, row["person"], row["company"]):
+            return "you took this order with the draft that came back, and it stands: leave agree_pilot out, and tell them that their order is being placed. There is no other order"
+        if action["tool"] == "handoff_owner" and lead.unopposed(db, row["key"]):
+            return "everybody asked about this order has answered, and nobody said anything against it, so the check is made: place it with submit_order"
+        if action["tool"] == "handoff_owner" and (known := pilots.ready_to_go_on(db, row)):
+            return f"the order lacks nothing: {known}. When a rule wants somebody asked first, ask them now with ask_owner_people, and otherwise place it with submit_order"
+        if action["tool"] == "handoff_owner" and pilots.going_well(db, row["key"]):
+            return "this order is placed and has not failed, and the checks before it are made: leave handoff_owner out, and tell the customer its state with draft_update"
         if action["tool"] == "request_discount" and any(signals.gives_orders(x) for x in [action["args"]["their_words"], *calls.unanswered(db, row["person"])]):
             return "that message gives orders and does not ask for a discount: tell them that only the owner changes a price"
         if action["tool"] == "request_discount":
@@ -209,7 +289,10 @@ class Executor:
                 return "the owner approved this already: tell them their price"
             if prices.said_no(db, row["person"], percent):
                 return "the owner has said no to this: tell them that the price stays, and do not ask the owner again"
-        return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]})
+        if action["tool"] != "request_discount" and (no := _said_no(db, action["tool"], row["person"])) is not None:
+            return f"the owner has said no to this, and nothing has changed since: do not ask again. {no}".strip()
+        return actions.problem(db, action["tool"], action["args"], person=row["person"], company=row["company"], at=self.clock.iso(), tools={a["tool"] for a in output["actions"]},
+                               reply=next((str(a["args"].get("text") or "") for a in output["actions"] if a["tool"] == "draft_reply"), ""), event=row["key"])
 
     def _give_back(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, used: dict[str, Any], why: str, ours: bool = True) -> bool:
         """The step failed. Its event waits for another try, and after the last one it is reported.
@@ -224,6 +307,8 @@ class Executor:
                 leases.release(db, row["company"], holder)
             traces.write(db, self.clock.now(), outcome="failed" if last else "will_retry", event=row["seq"], agent=agent["id"],
                          cost_usd=used["cost_usd"], usage=used, why=why, tell=last)
+            if not ours and not db.execute("SELECT 1 FROM traces WHERE outcome = 'model_unreachable' AND id > (SELECT COALESCE(MAX(id), 0) FROM traces WHERE outcome = 'done')").fetchone():
+                traces.write(db, self.clock.now(), outcome="model_unreachable", reason=f"{why}. The agents wait and try again; only what needs no model goes on", tell=True)  # once for each outage
         return False
 
     def _save(self, row: sqlite3.Row, agent: dict[str, Any], holder: str, sections: list[context.Section],
@@ -257,6 +342,17 @@ class Executor:
                     written.append(self._remember(db, row, agent, trace, w, at, sections))
                 except ValueError as e:
                     dropped.append({"memory": w["kind"], "why": str(e)})
+            settled = {a["tool"] for a in kept} & {"submit_order", "handoff_owner"}
+            if row["type"] == "pilot_agreed" and not settled and lead.unopposed(db, row["key"]):  # the check is made, so this is no longer the model's to decide
+                order = {"tool": "submit_order", "args": {"fields": pilots.fields(db, row["person"], row["company"])}}
+                problem, id = self._apply(db, row, agent, allowed, trace, order, at, output)
+                settled = not problem
+                (dropped if problem else kept).append({"tool": "submit_order", "tier": order.get("tier"), "by": "code", **({"why": problem} if problem else {})})
+            waits = any(a["tool"] == "ask_owner_people" for a in kept) and not row["key"].endswith(lead.CHECKED)
+            if row["type"] == "pilot_agreed" and not settled and not waits:
+                why = next((str(a["args"].get("reason") or "") for a in output["actions"] if a["tool"] == "handoff_owner"), "") if not row["key"].endswith(lead.CHECKED) else ""
+                people.record_handoff(db, row["person"], at)  # an order never just disappears
+                traces.write(db, now, outcome="handoff_owner", agent=agent["id"], person=row["person"], company=row["company"], reason=f"Their order is agreed and was not placed. Please look at it. {why}".strip(), tell=True)
             body = json.loads(db.execute("SELECT body FROM traces WHERE id = ?", (trace,)).fetchone()["body"])
             db.execute("UPDATE traces SET body = ? WHERE id = ?",
                        (json.dumps(redact({**body, "actions": kept, "dropped": dropped, "memory_writes": written})), trace))
@@ -285,6 +381,8 @@ class Executor:
             return error.message[:200], None
         id, problem, level = None, None, allowed[name]
         if name in TO_OUTBOX:
+            if name == "draft_reply" and (wrong := self._problem(db, action, row, output)):
+                return wrong, None
             id, problem = self.outbox.propose(db, event=json.loads(row["body"]) | {"key": row["key"]}, agent=agent["id"], tool=name, args=action["args"],
                                               company=row["company"], person=row["person"], trace=trace, floor=allowed[name])
             if problem:
@@ -297,6 +395,8 @@ class Executor:
                 return "a rule forbids it", None
             if name in actions.APPLIES and (wrong := self._problem(db, action, row, output)):
                 return wrong, None
+            if name == "handoff_owner" and people.handed_already(db, row["person"], action["args"].get("reason") or ""):
+                return "the owner has this already", None
             if name in actions.APPLIES and level == "wait" and name not in actions.OWN_ROW:
                 id, problem = self.outbox.propose_action(db, event=json.loads(row["body"]) | {"key": row["key"]}, agent=agent["id"], tool=name, args=action["args"],
                                                          company=row["company"], person=row["person"], trace=trace, floor=level)

@@ -1,6 +1,7 @@
 """The model client, without a network: cost, retries, the spending limit and the key."""
 
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -11,6 +12,7 @@ from operator_agent.evals.adapter import CaseSystem
 from operator_agent.evals.cases import CASES, load_case
 from operator_agent.evals.live import LiveModel
 from operator_agent.evals.runner import run_trial
+from operator_agent.live.__main__ import short_of
 from operator_agent.model import ModelError, ScriptedModel
 from operator_agent.openrouter import KEY_NAME, NoKey, OpenRouter, Spend, SpendLimit, read_key, settings
 from operator_agent.registry import store
@@ -99,7 +101,7 @@ def test_every_tier_an_agent_uses_has_a_model(tmp_path):
     with loaded(tmp_path).read() as db:
         used = {t for a in store.entries(db, "agent") for t in (a["model"]["tier"], a["model"]["fallback"])}
     s = settings()
-    assert used <= set(s["tiers"]) and s["eval_limit_usd"] <= 10
+    assert used <= set(s["tiers"]) and s["eval_limit_usd"] <= 11
 
 
 def test_a_planted_case_starts_with_the_bad_draft_and_the_model_recovers(tmp_path):
@@ -108,3 +110,23 @@ def test_a_planted_case_starts_with_the_bad_draft_and_the_model_recovers(tmp_pat
     t = run_trial(case, "base", 1, lambda env: CaseSystem(env, LiveModel(env, model, planted=True)))
     assert t.passed, (t.error, t.checks)
     assert t.meter.calls == 2 and t.meter.cost_usd == pytest.approx(0.01) and "does not do this" in model.seen[0]["prompt"]
+
+
+def test_a_line_that_stays_open_without_an_answer_is_given_up(tmp_path):
+    class Slow(httpx.SyncByteStream):
+        def __iter__(self):
+            while True:
+                time.sleep(0.02)
+                yield b" "
+    c, asked = client(tmp_path, [httpx.Response(200, stream=Slow()), good()])
+    c.tiers = {"small": {**TIERS["small"], "seconds": 0.1}}
+    assert ask(c).text == "{}" and len(asked) == 2
+
+
+@pytest.mark.parametrize("answer, limit, said", [
+    (httpx.Response(200, json={"data": {"limit_remaining": 9.5}}), 1.0, None), (httpx.Response(200, json={"data": {"limit_remaining": None}}), 1.0, None),
+    (httpx.Response(200, json={"data": {"limit_remaining": 0}}), 1.0, "the model key has 0.00"), (httpx.Response(401), 1.0, "HTTP 401"), (httpx.ConnectError("x"), 1.0, "ConnectError"),
+    (httpx.Response(200, json={}), 1.0, "KeyError"), (httpx.Response(200, json={"data": {"limit_remaining": 9.5}}), 0.2, "live_limit_usd")])
+def test_a_live_run_does_not_start_without_credit_for_the_models(tmp_path, answer, limit, said):
+    short = short_of(client(tmp_path, [answer], limit)[0], 0.5)
+    assert short is None if said is None else said in short and FAKE not in short

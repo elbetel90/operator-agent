@@ -32,6 +32,7 @@ UNITS = {"day": (1, 24), "week": (7, 168), "month": (30,), "hour": (1,), "minute
 WORDS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())} | {"a": 1, "an": 1, "twenty": 20, "thirty": 30, "daily": 1, "weekly": 7, "noon": 12, "midnight": 0, "once": 1, "twice": 2}
 DAYS = {d: n for n, d in enumerate(("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"))}
 
+_FIELDS = {k: json.loads((store.SCHEMAS / f"{k}.schema.json").read_text())["properties"] for k in ORDER}
 _TEXT = {"type": "string", "minLength": 1}
 _ANSWER = Draft202012Validator({"type": "object", "additionalProperties": False, "required": ["changes"], "properties": {
     "offered": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["product", "quote"], "properties": {"product": _TEXT, "quote": _TEXT}}},
@@ -52,7 +53,7 @@ Answer with one JSON object and nothing else:
 - Never guess, never round, and never fill in what the text leaves out. Never add evidence, a customer or a result that the text does not state.
 - offered lists every product the text wants sold. Leave it out when the text is not about what is sold.
 - A business rule is a rule entry, one for each rule. Use a check that code can enforce when the schema has one that fits, and advice otherwise: code holds a check, and advice is only read. Hours are written as 18:00. A frequency check needs only max and per, such as 7d; leave out what the text does not say about the rest. Do not repeat a rule that is there.
-- A new product needs its price with purpose, amount, currency, unit and the words that name it, its fit signs, for whom it is and what it does not do, as far as the text says so.
+- A new product needs its price with purpose, amount, currency, unit and the words that name it, its fit signs, for whom it is and what it does not do. Leave out what the text does not say: code marks it as not stated.
 - id, number, owner, source, lineage, trust_rule, agents and approved discounts are set by code."""
 
 
@@ -123,7 +124,8 @@ def _set(entry: dict[str, Any], path: str, value: Any) -> str | None:
             elif last:
                 if not isinstance(value, dict):
                     return f"{path}: an item of a list is given whole, as an object"
-                at.append(value) if i is None else at.__setitem__(i, value)
+                named = value if any(k in value for k in NAMED_BY) else {"id": part, **value}
+                at.append(named) if i is None else at.__setitem__(i, named)
             elif i is None:
                 return f"{path}: there is no {part!r}, so give the new item whole"
             else:
@@ -131,6 +133,15 @@ def _set(entry: dict[str, Any], path: str, value: Any) -> str | None:
         else:
             return f"{path}: there is nothing to go into"
     return None
+
+
+def _listed(kind: str, path: str, value: Any) -> Any:
+    """A list whose items carry a name is often given as {name: item}. Both say the same."""
+    field = _FIELDS[kind].get(path, {})
+    if field.get("type") != "array" or not isinstance(value, dict) or not value or not all(isinstance(v, dict) for v in value.values()):
+        return value
+    name = next((n for n in NAMED_BY if n in field.get("items", {}).get("properties", {}) or any(n in v for v in value.values())), "id")
+    return [{name: k, **v} for k, v in value.items()]
 
 
 def _looser(old: dict[str, Any], new: dict[str, Any]) -> str | None:
@@ -178,6 +189,10 @@ class Importer:
             raise ValueError("\n".join(wrong))
         return ours
 
+    @staticmethod
+    def is_ours(owner: str) -> bool:
+        return any(yaml.safe_load(p.read_text())["id"] == owner for p in (store.SEEDS / store.FOLDERS["owner"]).glob("*.yaml"))
+
     def _start(self, client: str) -> dict[tuple[str, str], dict[str, Any]]:
         """For a new owner: a careful owner entry, and our standard rules for everything outside one product."""
         id = "-".join(re.findall(r"[a-z0-9]+", client.lower())) or "owner"
@@ -188,19 +203,19 @@ class Importer:
                 out["rule", rule["id"]] = {**rule, "owner": id, "source": "our standard rule"}
         return out
 
-    def _current(self) -> dict[tuple[str, str], dict[str, Any]]:
+    def current(self) -> dict[tuple[str, str], dict[str, Any]]:
         with self.database.read() as db:
             return {(r["kind"], r["id"]): json.loads(r["body"]) for r in db.execute("SELECT kind, id, body FROM entries WHERE current = 1 AND kind != 'agent' ORDER BY kind, id").fetchall()}
 
     # Reading
 
-    def take(self, text: str, *, source: str, at: str, client: str = "", start: bool = False) -> int:
+    def take(self, text: str, *, source: str, at: str, client: str = "", start: bool = False, asked: str = "", plan: bool = True) -> int:
         """Read the text once, keep what was read, then put it in. Doing it again after a crash gives the same entries."""
         name = f"read|{source}"
         with self.database.read() as db:
             row = db.execute("SELECT body FROM state WHERE name = ?", (name,)).fetchone()
         if row is None:
-            read = self._read(text, at, client, start)
+            read = self._read(text, at, client, start, asked)
             with self.database.write() as db:
                 db.execute("INSERT INTO state (name, body) VALUES (?,?)", (name, json.dumps({"entries": read["entries"], "not_used": read["not_used"]})))
                 traces.write(db, self.clock.now(), outcome="owner_text_read", cost_usd=read["usage"]["cost_usd"], source=source, tell=bool(read["refused"] or read["not_used"] or read["assumed"]),
@@ -209,7 +224,8 @@ class Importer:
         else:
             entries = json.loads(row["body"])["entries"]
         for e in entries:
-            self.ingest({"type": "owner_change", "channel": "console", "key": f"{source}|{e['kind']}:{e['entry']['id']}", "at": at, "change": {"kind": e["kind"], "entry": e["entry"]}, "quotes": e["quotes"], "said_in": source, "at_start": start})
+            self.ingest({"type": "owner_change", "channel": "console", "key": f"{source}|{e['kind']}:{e['entry']['id']}", "at": at, "change": {"kind": e["kind"], "entry": e["entry"]}, "quotes": e["quotes"], "said_in": source, "at_start": start or not plan,
+                         "note": f"{e['kind']} {e['entry']['id']}: {(e['entry'].get('lineage') or {}).get('why') or e['entry'].get('source') or ''}"})
             with self.database.write() as db:
                 db.executemany("INSERT INTO stated (kind, id, path, at) VALUES (?,?,?,?) ON CONFLICT (kind, id, path) DO UPDATE SET at = MAX(at, excluded.at)", [(e["kind"], e["entry"]["id"], p, at) for p in e["paths"]])
         return len(entries)
@@ -220,28 +236,40 @@ class Importer:
             row = db.execute("SELECT body FROM state WHERE name = ?", (f"read|{source}",)).fetchone()
         return " ".join(json.loads(row["body"])["not_used"]) if row else ""
 
-    def _read(self, text: str, at: str, client: str, start: bool) -> dict[str, Any]:
-        base = self._current()
+    def _read(self, text: str, at: str, client: str, start: bool, asked: str = "") -> dict[str, Any]:
+        base = self.current()
         fresh = not any(kind == "owner" for kind, _ in base)
         if fresh:
             base = self._start(client)
         prompt = self._prompt(text, base, fresh)
+        if asked:  # our own words: they give the answer its meaning, and nothing may be quoted from them
+            prompt += f"\n\n<our_questions note=\"the owner_text answers these, in this order; quote only the owner_text\">\n{asked}\n</our_questions>"
         usage = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "model": None}
-        result, answered = None, False
+        result, last, mended = None, None, []
         for turn in range(TURNS):
             answer = self.model.complete(tier=TIER, system=_SYSTEM, prompt=prompt)
             usage = {"calls": usage["calls"] + 1, "tokens_in": usage["tokens_in"] + answer.tokens_in, "tokens_out": usage["tokens_out"] + answer.tokens_out, "cost_usd": usage["cost_usd"] + answer.cost_usd, "model": answer.model}
             body, wrong = self._parse(answer.text)
             if body is not None:
-                answered = True
+                last = body = self._joined(last, body)
                 result = self._build(body, text, at, base, fresh, start)
                 wrong = "\n".join(result["refused"])
             if not wrong:
                 break
-            prompt += f"\n\nYour last answer was refused in part:\n{wrong}\nSend the whole JSON object again. Leave out what the text does not support."
-        if not answered:
+            mended.append(wrong)
+            prompt += (f"\n\nYour last answer was refused:\n{wrong}\nSend the whole JSON object again." if last is None else
+                       f"\n\nThis part of your answer was refused:\n{wrong}\nEverything else is kept. Send one JSON object with only the changes that were refused, corrected, each one whole. Leave out what the text does not support.")
+        if last is None:
             raise Unreadable(f"the owner's text could not be read: {wrong}")
-        return {**result, "usage": usage}
+        return {**result, "usage": {**usage, **({"mended": mended} if mended else {})}}
+
+    @staticmethod
+    def _joined(last: dict[str, Any] | None, body: dict[str, Any]) -> dict[str, Any]:
+        """A correction holds only what was refused; the same entry in both is taken from the correction."""
+        if last is None:
+            return body
+        new = {(c["kind"], c["id"]) for c in body["changes"]}
+        return {**last, **{k: v for k, v in body.items() if v}, "changes": [c for c in last["changes"] if (c["kind"], c["id"]) not in new] + body["changes"]}
 
     def _prompt(self, text: str, base: dict[tuple[str, str], dict[str, Any]], fresh: bool) -> str:
         shown = {k: [] for k in ORDER}
@@ -310,7 +338,10 @@ class Importer:
             paths = [p for p in c["set"] if stated.get((*key, p), "") <= at]  # what the owner said later stands
             if not paths:
                 continue
-            if wrong := next((w for p in paths if (w := _set(entry, p, c["set"][p]))), None):
+            for field in {p.split(".")[0] for p in paths if "." in p}:  # the first item of a list that the new entry does not have yet
+                if _FIELDS[c["kind"]].get(field, {}).get("type") == "array":
+                    entry.setdefault(field, [])
+            if wrong := next((w for p in paths if (w := _set(entry, p, _listed(c["kind"], p, c["set"][p])))), None):
                 refused.append(f"{c['kind']} {c['id']}: {wrong}")
                 continue
             check = entry.get("check") or {}
@@ -324,6 +355,10 @@ class Importer:
             if c["kind"] == "owner":
                 self._path(entry["goal"], now[key]["goal"])
             if new and c["kind"] == "product":
+                for k, words in self.defaults["product_when_not_said"].items():  # the text need not say it, and without it nothing could be sold
+                    if not entry.get(k):
+                        entry[k] = deepcopy(words)
+                        assumed.append(f"{c['id']}: {k.replace('_', ' ')} not stated")
                 left = sorted(k for k in self.defaults["product"] if k not in {p.split(".")[0] for p in c["set"]} and k in ("terms", "does_not", "capacity", "lead_time", "channel"))
                 assumed += [f"{c['id']}: {k.replace('_', ' ')} not stated" for k in left]
             seen = touched.setdefault(key, {"quotes": [], "paths": []})

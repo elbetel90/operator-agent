@@ -16,6 +16,8 @@ from .clock import VirtualClock, parse_time
 from .registry import store
 
 ANSWER_IN = timedelta(days=1)  # how long a first message waits for the owner's people
+CHECKED = "|checked"
+A_SENTENCE = 5  # words; two short answers such as "no" may well be alike
 START, FIRST_PLAN = "discovery_due|start", "plan_due|0"
 
 
@@ -76,16 +78,72 @@ def questions(db: sqlite3.Connection) -> list[dict[str, Any]]:
     """What we asked, whom, and what they said."""
     said = {b.get("question"): b for r in db.execute("SELECT body FROM events WHERE type = 'people_answer' AND status != 'ignored'") if (b := json.loads(r["body"]))}
     rows = db.execute("SELECT * FROM outbox WHERE kind = 'question' AND status != 'refused' ORDER BY id").fetchall()
-    return [{"key": r["key"], "to": json.loads(r["body"])["to"], "question": r["text"], "at": r["at"], "answer": said.get(r["key"], {}).get("text")} for r in rows]
+    return [{"key": r["key"], "to": json.loads(r["body"])["to"], "question": r["text"], "at": r["at"], "answer": said.get(r["key"], {}).get("text"), "by": said.get(r["key"], {}).get("by")} for r in rows]
 
 
-def ask_problem(db: sqlite3.Connection, args: dict[str, Any]) -> str | None:
+# Words that may speak against an order. Wide on purpose: when one is there the agent weighs the answer, and only without any is it settled.
+_MAY_OBJECT = re.compile(
+    r"\b(?:no|not|never|nobody|none|nor|\w+n[o']t|unless|if|until|till|wait\w*|hold|pause\w*|later|earliest|instead|postpone\w*|delay\w*|full\w*|busy|booked|first|must|needs?|requires?|only|but|however|except|"
+    r"reject\w*|refus\w*|declin\w*|impossible|unavailable|unlikely|unsure|unclear|doubt\w*|problem\w*|risk\w*|bad|too|tight|hard|closed|holidays?|sorry|maybe|perhaps|depends?|cancel\w*|ask me|tell me|check with)\b"
+    r"|\bstop (?:the|this|that|it|all|any|taking|work\w*|orders?)\b|(?<!look )\bafter (?:the|that|\w+day|week|\w+ week)\b|\bbefore (?:you|we|it)\b", re.I)
+_A_START = re.compile(r"\bweek[- ]?\d+|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:next|following) (?:week|month)\b", re.I)
+
+
+_ASKS_FOR_A_NO = re.compile(r"\b(?:against|anything|any (?:reason|objection|problem|concern)s?|object|wrong)\b", re.I)  # a yes to such a question is an objection
+
+
+def unopposed(db: sqlite3.Connection, event: str | None) -> bool:
+    """The check an order waited for is made: everybody asked has answered, and nothing in the answers could speak against it."""
+    if not event or not event.endswith(CHECKED):
+        return False
+    asked = [q for q in questions(db) if q["key"].rpartition("|")[0] == f"question|{event.removesuffix(CHECKED)}"]
+    said = lambda t: {re.sub(r"[- ]", "", m.lower()) for m in _A_START.findall(t)}  # noqa: E731
+    return bool(asked) and all(q["answer"] and not _MAY_OBJECT.search(q["answer"]) and said(q["answer"]) <= said(q["question"])
+                               and not (_ASKS_FOR_A_NO.search(q["question"]) and re.search(r"\byes\b", q["answer"], re.I)) for q in asked)
+
+
+FOR_AN_ORDER = "question|pilot_agreed|"  # an order waits for the answer, so somebody waits for us
+
+
+def go_on(db: sqlite3.Connection, now: datetime, at: str) -> list[str]:
+    """An order that waited for a check goes back to its agent: everybody asked has answered, or has had the time to."""
+    out, open_ = [], {}
+    for q in questions(db):
+        if q["key"].startswith(FOR_AN_ORDER):
+            open_.setdefault(q["key"].removeprefix("question|").rpartition("|")[0], []).append(q)
+    for key, asked in open_.items():
+        silent = [q["to"] for q in asked if q["answer"] is None and parse_time(q["at"]) + ANSWER_IN > now]
+        order = db.execute("SELECT person FROM events WHERE key = ?", (key,)).fetchone()
+        if not silent and order and events.ingest(db, {"type": "pilot_agreed", "prospect": order["person"], "key": f"{key}{CHECKED}", "note": "You asked about this order before you placed it. " + (
+                "Everybody has answered and nobody said anything against it, so the check is made: place the order now." if unopposed(db, f"{key}{CHECKED}") else "The answers show what came back.")}, at):
+            out.append(key)
+    return out
+
+
+def enough(db: sqlite3.Connection, key: str, to: str) -> str | None:
+    """Why this question is not worth asking: whoever answers it said the same to the last two questions of this round. A new round starts with a clean slate."""
+    asked = [q for q in questions(db) if q["key"].rpartition("|")[0] == key.rpartition("|")[0]]
+    who = next((q["by"] for q in reversed(asked) if q["to"] == to and q["by"]), to)  # somebody else may answer for them
+    last = [_plain(q["answer"]) for q in asked if q["answer"] and (q["by"] or q["to"]) == who][-2:]
+    if len(last) == 2 and last[0] == last[1] and len(last[0].split()) >= A_SENTENCE:
+        return f"{who} gave the same answer twice, so more questions bring nothing new now"
+    return None
+
+
+_EXAMPLES = re.compile(r"\b(?:for example|for instance|such as|including|e\.g\.)|\b(?:beyond|besides|except for) [^,?]+,[^,?]+,", re.I)
+
+
+def ask_problem(db: sqlite3.Connection, args: dict[str, Any], about: str | None = None) -> str | None:
+    if about and about.endswith(CHECKED):
+        return "you asked about this order already: place it, or hand it to the owner when an answer speaks against it or none came"
     owner = _owner(db)
     ids = [p["id"] for p in owner["people"]] if owner else []
     if args["person"] not in ids:
         return f"person must be one of the owner's people: {ids}"
-    if any(q["to"] == args["person"] and _plain(q["question"]) == _plain(args["question"]) for q in questions(db)):
-        return "you asked them this already"
+    if about and about.startswith("discovery_due") and _EXAMPLES.search(args["question"]):
+        return "this question names examples, and people answer the example and leave out what we did not think of: ask about the one topic in one short sentence, and put another topic in its own question"
+    if any((q["to"] == args["person"] or q["answer"]) and _plain(q["question"]) == _plain(args["question"]) for q in questions(db)):
+        return "you asked this already"
     return None
 
 
