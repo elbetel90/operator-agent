@@ -4,9 +4,10 @@ A team of agents that sells the products its owner registers: it finds teams tha
 evidence, follows up, books calls and orders pilots, under limits the owner sets. Agents propose actions; code checks
 each one and carries it out.
 
-**Status (24 December 2026):** built and tested on our own cases; not yet run in a market. With real models 29 of 30 cases
-pass, so this version is not released and the four-week sales run has not been made. Sim Hours reaches the agent and its
-contract check passed. What is missing or weak is listed in [CLAIMS.md](CLAIMS.md).
+**Status (26 December 2026):** run in the graded Sim Hours market, where the four attempts scored 78, 16, 94 and 100
+([RESULTS.md](RESULTS.md)). On our own cases the last full run with real models passed 29 of 30, on an earlier commit, so by our own rule
+this version is not released, and our own four-week sales run with real models has not been made. What is missing or weak is listed in
+[CLAIMS.md](CLAIMS.md).
 
 Everything is simulated. No real prospect is contacted, no real person's data is stored and no real money moves.
 
@@ -84,12 +85,14 @@ Register an endpoint on the operator contract with the relay transport and save 
 - `live_limit_usd` in `models.yaml` is the spending limit of all live runs together. At 0 no agent works.
 - The owner's brief becomes registry entries. Each one quotes the words it comes from, and a number that is not in its quote is refused.
 - Do not run Check contract while a run is live: its `stop` names no run, so it stops them all. `resume` undoes that.
+- `PYTHONPATH=. .venv/bin/python evals/measurements/market_run.py RUN_FOLDER DEBRIEF.json COMMIT` writes a run to `traces/`, `memory/` and
+  `evals/measurements/market-final.json`, and checks it against the market's own log. The report comes from the Sim Hours tool `run_debrief`.
 - Everything a run keeps is in `.local/` (not committed): `runs/<run>/operator.sqlite`, `logs/`, `front-door.sqlite`.
 
 ## Framework and models
 
 - Framework: our own small executor in Python 3.11, with SQLite. No agent framework.
-- Models: through OpenRouter, set in `models.yaml`: Claude Haiku 5.5 for most agents, Claude Sonnet 5.6 for the lead. Results
+- Models: through OpenRouter, set in `models.yaml`: Claude Haiku 5.5 for most agents, Claude Sonnet 5.6 for the lead and for reading the owner's words. Results
   of live runs are in `evals/results/`.
 - Libraries: PyYAML, jsonschema, httpx; pytest for tests.
 
@@ -102,10 +105,12 @@ Register an endpoint on the operator contract with the relay transport and save 
 - `skills/`: guides an agent reads when it needs one
 - `OFFER.md`, `RULES.md`: generated from the entries
 - `evals/`: the case schema, the cases and the results of each version
-- `market/`, `memory/`, `traces/`: the simulated market, memory at each week's end, and every step
+- `market/`: our own simulated market
+- `memory/`, `traces/`: memory at each week's end and every step of the graded market run
 - `interim/`: the Sim Hours world and scenarios the first eval cases come from
-- `evals/measurements/`: measured context sizes, and the interim cases with and without their guard
+- `evals/measurements/`: the graded run and its scores, context sizes, and the interim cases with and without their guard
 - `ARCHITECTURE.md`, `CONTEXT.md`: the agents and how work moves; what each agent sees
+- `RESULTS.md`, `AUTONOMY.md`: what the graded run did; what the system does alone, what waits and what it never does
 - `DECISIONS.md`, `FAILURES.md`, `CLAIMS.md`: why it is built this way; what went wrong; what we claim and what is missing
 - `REQUIREMENTS.md`, `DESIGN.md`: what the system must do, and the full design
 
